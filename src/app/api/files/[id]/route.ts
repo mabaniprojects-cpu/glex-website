@@ -1,4 +1,5 @@
 import { getSessionUser } from '@/lib/auth-guards'
+import { rfqScope } from '@/lib/dashboard'
 import { db } from '@/lib/db'
 import { can } from '@/lib/rbac'
 import { getStorageProvider } from '@/lib/storage'
@@ -11,10 +12,7 @@ import { getStorageProvider } from '@/lib/storage'
  * request receives 404 rather than 403 so the endpoint cannot be used to probe
  * which ids exist.
  */
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
 
   // A malformed id is indistinguishable from a missing one.
@@ -44,7 +42,32 @@ export async function GET(
     file.uploadedById === user.id ||
     (file.organizationId !== null && file.organizationId === user.organizationId)
 
-  if (!isStaffReader && !ownsIt) {
+  /**
+   * A client may read the quotation that was sent to them.
+   *
+   * Neither check above lets them. A quotation document is uploaded — or
+   * generated — by a staff member, so `uploadedById` is that employee and
+   * `organizationId` is whatever organization the employee belongs to, which
+   * for GLEX staff is none. The result was that no client could download any
+   * offer GLEX had ever issued to them: the dashboard showed the quotation and
+   * the download answered 404. The authority here is not who stored the file,
+   * it is who the offer was addressed to.
+   *
+   * Only a SENT quotation counts. An offer still being prepared is not theirs
+   * to read yet.
+   */
+  const isOwnQuotation =
+    !isStaffReader &&
+    !ownsIt &&
+    (await db.quotation.count({
+      where: {
+        fileId: id,
+        sentAt: { not: null },
+        rfq: { deletedAt: null, ...rfqScope(user) },
+      },
+    })) > 0
+
+  if (!isStaffReader && !ownsIt && !isOwnQuotation) {
     return new Response('Not found', { status: 404 })
   }
 

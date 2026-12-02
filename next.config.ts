@@ -176,6 +176,18 @@ const nextConfig: NextConfig = {
     remotePatterns: [],
   },
 
+  /**
+   * pdfkit stays out of the server bundle.
+   *
+   * It reads the Adobe font metrics for the standard 14 typefaces from .afm
+   * files inside its own package, at runtime, with a path built from
+   * __dirname. A bundler rewrites that path and the first quotation fails
+   * with ENOENT — in production only, since dev serves from source. Declaring
+   * it external means it is required from node_modules, which both
+   * "next start" and the traced standalone output provide.
+   */
+  serverExternalPackages: ['pdfkit'],
+
   experimental: {
     // Enables the `unauthorized()` / `forbidden()` navigation interrupts used
     // by the server-side guards in src/lib/auth-guards.ts.

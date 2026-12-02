@@ -6,6 +6,8 @@ import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
+import { attachGeneratedQuotationPdf } from '@/lib/quotation-document'
+import { computeTotals } from '@/lib/quotation-pricing'
 import { can } from '@/lib/rbac'
 import { nextReference, REFERENCE_SCOPES } from '@/lib/references'
 import { fromDateTimeLocalInput } from '@/lib/utils'
@@ -15,12 +17,16 @@ import { fromDateTimeLocalInput } from '@/lib/utils'
  * the client.
  *
  * A quotation is a commercial offer, so it is issued in one transaction with
- * its reference, its activity record and its audit entry — a reference must
- * never exist without the offer it names, and vice versa.
+ * its reference, its priced lines, its activity record and its audit entry — a
+ * reference must never exist without the offer it names, and vice versa.
  *
- * Note there is still **no price field** on the RFQ or the catalogue. The
- * commercial figures live in the uploaded document; this records that an offer
- * was made, when, and until when it stands.
+ * The figures are a SNAPSHOT of whatever the pricing panel held at this
+ * moment, copied rather than referenced. Re-pricing the RFQ afterwards, for a
+ * revision, must not retroactively change what a client was already sent.
+ *
+ * An offer can still be sent as a hand-built document with no figures at all:
+ * that is the path every quotation took before this existed, and an uploaded
+ * file still wins over a generated one.
  */
 
 export type QuotationActionResult =
@@ -58,6 +64,20 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
       id: true,
       status: true,
       workflowStage: true,
+      items: {
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          quantity: true,
+          unit: true,
+          brand: true,
+          specification: true,
+          unitPrice: true,
+          sortOrder: true,
+        },
+      },
+      pricing: true,
       _count: { select: { quotations: true } },
     },
   })
@@ -95,6 +115,34 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
     if (!file) return { ok: false, error: 'validation' }
   }
 
+  /**
+   * The figures, as they stand right now.
+   *
+   * Lines with no price are simply absent from the offer rather than quoted at
+   * zero — a line priced at nothing is a line given away. The pricing panel
+   * will not let an offer be issued while any line is unpriced, so this is the
+   * belt to that braces.
+   */
+  const pricing = rfq.pricing
+  const lines = rfq.items.map((item) => ({
+    quantity: Number(item.quantity),
+    unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),
+  }))
+  const totals = computeTotals(lines, {
+    freightAmount: pricing?.freightAmount === undefined ? null : Number(pricing.freightAmount ?? 0),
+    insuranceAmount:
+      pricing?.insuranceAmount === undefined ? null : Number(pricing.insuranceAmount ?? 0),
+    otherCharges: pricing?.otherCharges === undefined ? null : Number(pricing.otherCharges ?? 0),
+    vatRate: pricing ? Number(pricing.vatRate) : 0,
+  })
+
+  // Priced only when EVERY line carries a price. A partly priced offer is a
+  // mistake, not a discount.
+  const isPriced = Boolean(pricing) && totals.isComplete
+  // The pricing panel owns the currency once it has been used, so the two
+  // cannot drift apart and print one code beside another's figures.
+  const offerCurrency = (pricing?.currency ?? currency).toUpperCase()
+
   try {
     const created = await db.$transaction(async (tx) => {
       const quotationRef = await nextReference(tx, REFERENCE_SCOPES.QUOTATION)
@@ -107,11 +155,39 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           // offer stays on the record.
           version: rfq._count.quotations + 1,
           fileId: fileId || null,
-          currency: currency.toUpperCase(),
+          currency: offerCurrency,
           notes: notes || null,
           validUntil,
           // Issued and sent are the same act here; there is no draft state.
           sentAt: new Date(),
+
+          ...(isPriced
+            ? {
+                goodsSubtotal: totals.goodsSubtotal,
+                freightAmount: totals.freightAmount,
+                insuranceAmount: totals.insuranceAmount,
+                otherCharges: totals.otherCharges,
+                otherChargesLabel: pricing!.otherChargesLabel,
+                vatRate: Number(pricing!.vatRate),
+                vatAmount: totals.vatAmount,
+                totalAmount: totals.total,
+                incoterm: pricing!.incoterm,
+                incotermPlace: pricing!.incotermPlace,
+                paymentTerms: pricing!.paymentTerms,
+                leadTimeDays: pricing!.leadTimeDays,
+                lines: {
+                  create: rfq.items.map((item, index) => ({
+                    rfqItemId: item.id,
+                    description: item.name,
+                    quantity: item.quantity,
+                    unit: item.unit,
+                    unitPrice: item.unitPrice!,
+                    lineTotal: totals.lineTotals[index]!,
+                    sortOrder: item.sortOrder,
+                  })),
+                },
+              }
+            : {}),
         },
         select: { id: true, reference: true, version: true },
       })
@@ -138,7 +214,14 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           action: 'rfq.quotation_issued',
           entityType: 'Quotation',
           entityId: row.id,
-          after: { rfq: reference, quotation: row.reference, version: row.version },
+          after: {
+            rfq: reference,
+            quotation: row.reference,
+            version: row.version,
+            // The figure that was actually offered belongs in the audit record:
+            // unlike a draft, this one was sent to a customer.
+            ...(isPriced ? { total: totals.total, currency: offerCurrency } : {}),
+          },
         },
         tx
       )
@@ -146,12 +229,67 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
       return row
     })
 
+    /**
+     * The document is rendered AFTER the offer is committed, not inside the
+     * transaction.
+     *
+     * It needs the reference, which is allocated in there, and it writes to
+     * object storage — holding a database transaction open across a network
+     * write to S3 is how a busy table ends up locked. If rendering fails the
+     * quotation still exists, correctly numbered and recorded, with no file
+     * attached; that is recoverable, and the panel offers to generate it
+     * again. The reverse — a stored document belonging to no quotation —
+     * would not be.
+     *
+     * An uploaded file always wins: if someone attached their own document,
+     * that is the offer, and generating a second one would be presumptuous.
+     */
+    if (isPriced && !fileId) {
+      await attachGeneratedQuotationPdf(created.reference, user.id)
+    }
+
     revalidateRfq()
     return { ok: true, reference: created.reference }
   } catch (error) {
     console.error('[quotations] Issue failed:', error)
     return { ok: false, error: 'server' }
   }
+}
+
+/**
+ * Builds the document for a quotation that already exists.
+ *
+ * The recovery path for an offer whose PDF failed to render or store, and the
+ * way to pick up a corrected letterhead without issuing a new version. It does
+ * not touch the figures: a regenerated document is the same offer, printed
+ * again. Changing an offer means issuing a revision.
+ */
+export async function regenerateQuotationDocument(input: unknown): Promise<QuotationActionResult> {
+  const user = await requirePermission('rfq:quote')
+
+  const parsed = z.object({ reference: z.string().trim().min(3).max(40) }).safeParse(input)
+  if (!parsed.success) return { ok: false, error: 'validation' }
+
+  const result = await attachGeneratedQuotationPdf(parsed.data.reference, user.id)
+  if (!result.ok) {
+    return {
+      ok: false,
+      // An unpriced offer has nothing to print. That is a statement about the
+      // quotation, not a server fault, so it must not be reported as one.
+      error: result.error === 'not_priced' ? 'validation' : result.error,
+    }
+  }
+
+  await recordAudit({
+    actorId: user.id,
+    action: 'rfq.quotation_document_regenerated',
+    entityType: 'Quotation',
+    entityId: result.fileId,
+    after: { quotation: parsed.data.reference },
+  })
+
+  revalidateRfq()
+  return { ok: true, reference: parsed.data.reference }
 }
 
 // --- Staff reply ------------------------------------------------------------

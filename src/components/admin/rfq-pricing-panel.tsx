@@ -1,0 +1,396 @@
+'use client'
+
+import { Calculator, Save } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import * as React from 'react'
+import { Button } from '@/components/ui/button'
+import { Field, FieldDescription, FieldInput, FieldLabel, FieldSelect } from '@/components/ui/field'
+import { useRouter } from '@/i18n/navigation'
+import { saveRfqPricing } from '@/lib/actions/pricing-actions'
+import { computeTotals, formatAmount, parseAmount } from '@/lib/quotation-pricing'
+
+/**
+ * Where a quotation is actually built.
+ *
+ * The item rows are the client's own request, read-only — this panel prices
+ * what was asked for and never changes it. Everything typed here is a draft
+ * inside GLEX: nothing reaches the client until an offer is issued, which is
+ * a separate control below.
+ *
+ * Totals are computed in the browser as the figures are typed AND again on the
+ * server when they are saved, by the same module. The screen must never be the
+ * only place a number was added up.
+ */
+
+export const CURRENCIES = ['USD', 'SAR', 'EUR', 'AED'] as const
+
+const INCOTERMS = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const
+
+export type PricingItem = {
+  id: string
+  name: string
+  /** Plain numbers: a Prisma Decimal cannot cross into a client component. */
+  quantity: number
+  unit: string
+  unitLabel: string
+  specification: string | null
+  brand: string | null
+  unitPrice: number | null
+}
+
+export type PricingDraft = {
+  currency: string
+  freightAmount: number | null
+  insuranceAmount: number | null
+  otherCharges: number | null
+  otherChargesLabel: string | null
+  vatRate: number
+  incoterm: string | null
+  incotermPlace: string | null
+  paymentTerms: string | null
+  leadTimeDays: number | null
+}
+
+/** An amount held as the text that was typed, so a half-typed "1." survives. */
+function initialAmount(value: number | null): string {
+  return value === null ? '' : String(value)
+}
+
+export function RfqPricingPanel({
+  reference,
+  items,
+  draft,
+  requestedIncoterm,
+}: {
+  reference: string
+  items: PricingItem[]
+  draft: PricingDraft | null
+  /** What the client asked for, offered as the default when nothing is set. */
+  requestedIncoterm: string | null
+}) {
+  const t = useTranslations('pricing')
+  const admin = useTranslations('admin')
+  const common = useTranslations('common')
+  const rfqT = useTranslations('rfq')
+  const incotermT = useTranslations('incoterms')
+
+  const router = useRouter()
+  const [pending, startTransition] = React.useTransition()
+  const [message, setMessage] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+
+  const [prices, setPrices] = React.useState<Record<string, string>>(() =>
+    Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
+  )
+  const [currency, setCurrency] = React.useState(draft?.currency ?? 'USD')
+  const [freight, setFreight] = React.useState(initialAmount(draft?.freightAmount ?? null))
+  const [insurance, setInsurance] = React.useState(initialAmount(draft?.insuranceAmount ?? null))
+  const [other, setOther] = React.useState(initialAmount(draft?.otherCharges ?? null))
+  const [otherLabel, setOtherLabel] = React.useState(draft?.otherChargesLabel ?? '')
+  const [vatRate, setVatRate] = React.useState(String(draft?.vatRate ?? 0))
+  const [incoterm, setIncoterm] = React.useState(draft?.incoterm ?? requestedIncoterm ?? '')
+  const [incotermPlace, setIncotermPlace] = React.useState(draft?.incotermPlace ?? '')
+  const [paymentTerms, setPaymentTerms] = React.useState(draft?.paymentTerms ?? '')
+  const [leadTimeDays, setLeadTimeDays] = React.useState(
+    draft?.leadTimeDays === null || draft?.leadTimeDays === undefined
+      ? ''
+      : String(draft.leadTimeDays)
+  )
+
+  const totals = computeTotals(
+    items.map((item) => ({
+      quantity: item.quantity,
+      unitPrice: parseAmount(prices[item.id] ?? ''),
+    })),
+    {
+      freightAmount: parseAmount(freight),
+      insuranceAmount: parseAmount(insurance),
+      otherCharges: parseAmount(other),
+      vatRate: parseAmount(vatRate) ?? 0,
+    }
+  )
+
+  function save() {
+    setMessage(null)
+    startTransition(async () => {
+      const result = await saveRfqPricing({
+        reference,
+        currency,
+        lines: items.map((item) => ({
+          itemId: item.id,
+          unitPrice: prices[item.id]?.trim() === '' ? '' : (parseAmount(prices[item.id]) ?? ''),
+        })),
+        freightAmount: parseAmount(freight) ?? '',
+        insuranceAmount: parseAmount(insurance) ?? '',
+        otherCharges: parseAmount(other) ?? '',
+        otherChargesLabel: otherLabel,
+        vatRate: parseAmount(vatRate) ?? 0,
+        incoterm,
+        incotermPlace,
+        paymentTerms,
+        leadTimeDays: leadTimeDays.trim() === '' ? '' : Number(leadTimeDays),
+      })
+
+      if (result.ok) {
+        setMessage({ kind: 'ok', text: t('saved') })
+        router.refresh()
+        return
+      }
+      setMessage({
+        kind: 'error',
+        text:
+          result.error === 'closed'
+            ? rfqT('errorClosed')
+            : result.error === 'validation'
+              ? admin('checkFields')
+              : common('errorBody'),
+      })
+    })
+  }
+
+  if (items.length === 0) {
+    return (
+      <section className="border-border-subtle rounded-xl border p-6">
+        <h2 className="text-lg font-semibold">{t('title')}</h2>
+        <p className="text-foreground-muted mt-2 text-sm">{t('noItems')}</p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="border-border-subtle rounded-xl border p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{t('title')}</h2>
+          <p className="text-foreground-muted mt-1 text-sm">{t('description')}</p>
+        </div>
+        <span className="text-foreground-muted shrink-0 text-xs font-medium">
+          {t('pricedCount', { priced: totals.pricedLines, total: totals.totalLines })}
+        </span>
+      </div>
+
+      {/* The table scrolls rather than squeezing the price column to nothing. */}
+      <div className="mt-5 overflow-x-auto">
+        <table className="w-full min-w-[34rem] text-sm">
+          <caption className="sr-only">{t('title')}</caption>
+          <thead>
+            <tr className="text-foreground-muted border-border-subtle border-b text-start text-xs uppercase">
+              <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                {rfqT('itemName')}
+              </th>
+              <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                {rfqT('quantity')}
+              </th>
+              <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                {rfqT('unit')}
+              </th>
+              <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                {t('unitPrice')}
+              </th>
+              <th scope="col" className="py-2 text-end font-semibold">
+                {t('lineTotal')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item, index) => {
+              const lineTotal = totals.lineTotals[index]
+              return (
+                <tr key={item.id} className="border-border-subtle border-b align-middle">
+                  <td className="py-3 pe-3">
+                    <span className="font-medium">{item.name}</span>
+                    {item.specification || item.brand ? (
+                      <span className="text-foreground-muted block text-xs">
+                        {[item.brand, item.specification].filter(Boolean).join(' · ')}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="py-3 pe-3 text-end tabular-nums">{item.quantity}</td>
+                  <td className="py-3 pe-3">{item.unitLabel}</td>
+                  <td className="py-3 pe-3 text-end">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={t('unitPriceFor', { item: item.name })}
+                      value={prices[item.id] ?? ''}
+                      onChange={(event) =>
+                        setPrices((current) => ({ ...current, [item.id]: event.target.value }))
+                      }
+                      className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-28 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
+                    />
+                  </td>
+                  <td className="py-3 text-end font-medium tabular-nums">
+                    {lineTotal === null ? (
+                      <span className="text-foreground-muted">—</span>
+                    ) : (
+                      formatAmount(lineTotal)
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field>
+          <FieldLabel>{t('currency')}</FieldLabel>
+          <FieldSelect value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            {CURRENCIES.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </FieldSelect>
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('freight')}</FieldLabel>
+          <FieldInput
+            inputMode="decimal"
+            value={freight}
+            onChange={(event) => setFreight(event.target.value)}
+          />
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('insurance')}</FieldLabel>
+          <FieldInput
+            inputMode="decimal"
+            value={insurance}
+            onChange={(event) => setInsurance(event.target.value)}
+          />
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('otherCharges')}</FieldLabel>
+          <FieldInput
+            inputMode="decimal"
+            value={other}
+            onChange={(event) => setOther(event.target.value)}
+          />
+        </Field>
+
+        <Field className="sm:col-span-2 lg:col-span-1">
+          <FieldLabel>{t('otherChargesLabel')}</FieldLabel>
+          <FieldInput
+            value={otherLabel}
+            maxLength={80}
+            onChange={(event) => setOtherLabel(event.target.value)}
+          />
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('vatRate')}</FieldLabel>
+          <FieldInput
+            inputMode="decimal"
+            value={vatRate}
+            onChange={(event) => setVatRate(event.target.value)}
+          />
+          <FieldDescription>
+            {(parseAmount(vatRate) ?? 0) === 0 ? t('vatZeroRated') : t('vatDomestic')}
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel>{rfqT('incoterm')}</FieldLabel>
+          <FieldSelect value={incoterm} onChange={(event) => setIncoterm(event.target.value)}>
+            <option value="">{t('incotermUnset')}</option>
+            {INCOTERMS.map((code) => (
+              <option key={code} value={code}>
+                {code} — {incotermT(code)}
+              </option>
+            ))}
+          </FieldSelect>
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('incotermPlace')}</FieldLabel>
+          <FieldInput
+            value={incotermPlace}
+            maxLength={120}
+            onChange={(event) => setIncotermPlace(event.target.value)}
+          />
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('leadTimeDays')}</FieldLabel>
+          <FieldInput
+            inputMode="numeric"
+            value={leadTimeDays}
+            onChange={(event) => setLeadTimeDays(event.target.value)}
+          />
+        </Field>
+
+        <Field className="sm:col-span-2 lg:col-span-3">
+          <FieldLabel>{t('paymentTerms')}</FieldLabel>
+          <FieldInput
+            value={paymentTerms}
+            maxLength={300}
+            onChange={(event) => setPaymentTerms(event.target.value)}
+          />
+        </Field>
+      </div>
+
+      {/* --- Totals ------------------------------------------------------- */}
+      <dl className="border-border-subtle ms-auto mt-6 max-w-sm space-y-1.5 text-sm">
+        <TotalRow label={t('goodsSubtotal')} value={totals.goodsSubtotal} />
+        {totals.freightAmount > 0 ? (
+          <TotalRow label={t('freight')} value={totals.freightAmount} />
+        ) : null}
+        {totals.insuranceAmount > 0 ? (
+          <TotalRow label={t('insurance')} value={totals.insuranceAmount} />
+        ) : null}
+        {totals.otherCharges > 0 ? (
+          <TotalRow label={otherLabel || t('otherCharges')} value={totals.otherCharges} />
+        ) : null}
+        <TotalRow
+          label={
+            (parseAmount(vatRate) ?? 0) === 0
+              ? t('vatZeroRatedLine')
+              : t('vatLine', { rate: parseAmount(vatRate) ?? 0 })
+          }
+          value={totals.vatAmount}
+        />
+        <div className="border-foreground flex items-baseline justify-between gap-4 border-t-2 pt-2">
+          <dt className="font-bold">{t('total', { currency })}</dt>
+          <dd className="text-base font-bold tabular-nums">{formatAmount(totals.total)}</dd>
+        </div>
+      </dl>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Button type="button" variant="primary" onClick={save} disabled={pending}>
+          <Save className="size-4" aria-hidden="true" />
+          {pending ? common('loading') : t('save')}
+        </Button>
+
+        <p className="text-foreground-muted flex items-center gap-1.5 text-xs">
+          <Calculator className="size-3.5 shrink-0" aria-hidden="true" />
+          {totals.isComplete ? t('readyToIssue') : t('incompleteHint')}
+        </p>
+      </div>
+
+      {message ? (
+        <p
+          role={message.kind === 'error' ? 'alert' : 'status'}
+          className={
+            message.kind === 'error'
+              ? 'mt-3 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-800'
+              : 'bg-glex-green-50 text-glex-green-800 mt-3 rounded-lg p-3 text-sm font-medium'
+          }
+        >
+          {message.text}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+function TotalRow({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-foreground-muted">{label}</dt>
+      <dd className="tabular-nums">{formatAmount(value)}</dd>
+    </div>
+  )
+}

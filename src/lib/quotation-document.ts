@@ -1,0 +1,187 @@
+import { createHash } from 'node:crypto'
+import type { UnitOfMeasure } from '@prisma/client'
+import englishMessages from '../../messages/en.json'
+import { db } from '@/lib/db'
+import { renderQuotationPdf } from '@/lib/quotation-pdf'
+import { getStorageProvider } from '@/lib/storage'
+
+/**
+ * Turns a saved quotation into the PDF the client receives.
+ *
+ * Lives apart from the server action that issues the offer because it is also
+ * the recovery path: if rendering or storage failed the first time, the panel
+ * can ask for the document again without re-issuing the quotation or burning
+ * another reference number.
+ *
+ * It reads the Quotation row rather than the RFQ. The RFQ's prices are a
+ * working draft that may already have moved on; the offer that was sent is
+ * what must be printed, and that is the snapshot on the quotation itself.
+ */
+
+export type GenerateResult =
+  { ok: true; fileId: string } | { ok: false; error: 'not_found' | 'not_priced' | 'server' }
+
+/** Groups generated offers under their own storage prefix. */
+const STORAGE_PREFIX = 'quotations/generated'
+
+/**
+ * Unit labels, read straight from the English catalogue.
+ *
+ * Not through `getTranslations`: that needs a request context, and outside one
+ * next-intl resolves to its client build and throws "getTranslations is not
+ * supported in Client Components" — which is exactly what happened the first
+ * time a document was generated outside a server action. A document must be
+ * buildable from a script or a background job too, and reading the catalogue
+ * directly keeps the single source of truth without the request.
+ *
+ * English, because the document is English; see `quotation-pdf.ts`.
+ */
+const UNIT_LABELS = englishMessages.units as Record<UnitOfMeasure, string>
+
+function unitLabel(unit: UnitOfMeasure): string {
+  // Falls back to the enum name rather than printing nothing: a quotation with
+  // "70 TON" is ugly, and one with "70" beside no unit is a dispute.
+  return UNIT_LABELS[unit] ?? unit
+}
+
+export async function attachGeneratedQuotationPdf(
+  reference: string,
+  actorId: string | null
+): Promise<GenerateResult> {
+  const quotation = await db.quotation.findUnique({
+    where: { reference },
+    select: {
+      id: true,
+      reference: true,
+      version: true,
+      currency: true,
+      notes: true,
+      validUntil: true,
+      sentAt: true,
+      createdAt: true,
+      goodsSubtotal: true,
+      freightAmount: true,
+      insuranceAmount: true,
+      otherCharges: true,
+      otherChargesLabel: true,
+      vatRate: true,
+      vatAmount: true,
+      totalAmount: true,
+      incoterm: true,
+      incotermPlace: true,
+      paymentTerms: true,
+      leadTimeDays: true,
+      lines: { orderBy: { sortOrder: 'asc' } },
+      rfq: {
+        select: {
+          reference: true,
+          submittedAt: true,
+          destinationCity: true,
+          destinationCountry: true,
+          guestName: true,
+          guestCompany: true,
+          organization: { select: { name: true } },
+          createdBy: { select: { name: true } },
+        },
+      },
+    },
+  })
+
+  if (!quotation) return { ok: false, error: 'not_found' }
+  if (quotation.totalAmount === null || quotation.lines.length === 0) {
+    return { ok: false, error: 'not_priced' }
+  }
+
+  try {
+    const pdf = await renderQuotationPdf({
+      reference: quotation.reference,
+      version: quotation.version,
+      issuedAt: quotation.sentAt ?? quotation.createdAt,
+      validUntil: quotation.validUntil,
+      currency: quotation.currency,
+      rfqReference: quotation.rfq.reference,
+      rfqSubmittedAt: quotation.rfq.submittedAt,
+      client: {
+        company: quotation.rfq.organization?.name ?? quotation.rfq.guestCompany ?? null,
+        contact: quotation.rfq.createdBy?.name ?? quotation.rfq.guestName ?? null,
+        city: quotation.rfq.destinationCity,
+        country: quotation.rfq.destinationCountry,
+      },
+      lines: quotation.lines.map((line) => ({
+        description: line.description,
+        quantity: Number(line.quantity),
+        unit: unitLabel(line.unit),
+        unitPrice: Number(line.unitPrice),
+        lineTotal: Number(line.lineTotal),
+      })),
+      goodsSubtotal: Number(quotation.goodsSubtotal ?? 0),
+      freightAmount: Number(quotation.freightAmount ?? 0),
+      insuranceAmount: Number(quotation.insuranceAmount ?? 0),
+      otherCharges: Number(quotation.otherCharges ?? 0),
+      otherChargesLabel: quotation.otherChargesLabel,
+      vatRate: Number(quotation.vatRate ?? 0),
+      vatAmount: Number(quotation.vatAmount ?? 0),
+      total: Number(quotation.totalAmount),
+      incoterm: quotation.incoterm,
+      incotermPlace: quotation.incotermPlace,
+      paymentTerms: quotation.paymentTerms,
+      leadTimeDays: quotation.leadTimeDays,
+      notes: quotation.notes,
+    })
+
+    // The reference is unique and carries the revision, so regenerating
+    // overwrites rather than littering storage with near-identical documents.
+    const key = `${STORAGE_PREFIX}/${quotation.reference}.pdf`
+    const provider = getStorageProvider()
+    await provider.put({ key, body: pdf, contentType: 'application/pdf' })
+
+    const fileId = await db.$transaction(async (tx) => {
+      /**
+       * Upsert, not create.
+       *
+       * `StoredFile.key` is unique and the key is derived from the quotation
+       * reference, so a second generation of the same offer collided on it —
+       * regeneration, the whole point of this function, failed with a unique
+       * constraint violation. Reusing the row is also the correct outcome: it
+       * is the same document at the same key, and the quotation already points
+       * at it, so nothing downstream has to be re-linked.
+       */
+      const stored = await tx.storedFile.upsert({
+        where: { key },
+        create: {
+          key,
+          originalName: `${quotation.reference}.pdf`,
+          mimeType: 'application/pdf',
+          size: pdf.length,
+          checksum: createHash('sha256').update(pdf).digest('hex'),
+          provider: provider.name,
+          uploadedById: actorId,
+          // Generated by GLEX from its own data, so there is nothing to scan
+          // and saying "not scanned" would misrepresent the risk.
+          scannedAt: new Date(),
+          scanResult: 'generated_internally',
+        },
+        update: {
+          size: pdf.length,
+          checksum: createHash('sha256').update(pdf).digest('hex'),
+          provider: provider.name,
+          // Clears a soft delete: the file is demonstrably here again.
+          deletedAt: null,
+        },
+        select: { id: true },
+      })
+
+      await tx.quotation.update({
+        where: { id: quotation.id },
+        data: { fileId: stored.id },
+      })
+
+      return stored.id
+    })
+
+    return { ok: true, fileId }
+  } catch (error) {
+    console.error('[quotation-document] Generation failed for', reference, error)
+    return { ok: false, error: 'server' }
+  }
+}

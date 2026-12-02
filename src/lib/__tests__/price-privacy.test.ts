@@ -74,3 +74,41 @@ describe('the packing table is safe to expose', () => {
     expect(model![1]).not.toMatch(/\bamount\b|\bprice\b|\bcost\b|\bcurrency\b/i)
   })
 })
+
+/**
+ * Quotation prices are a second, separate secret.
+ *
+ * `RFQItem.unitPrice` is the figure sales is still working on: not yet
+ * approved, not yet sent, and sometimes never sent. The client can open their
+ * own RFQ, and Prisma's `include` returns every column of a relation — so the
+ * draft reaches the page, and the page's source, the moment someone writes the
+ * shorter query. Nothing would look broken.
+ *
+ * The approved price reaches the client exactly one way: an issued Quotation.
+ */
+describe('draft quotation prices stay out of the client dashboard', () => {
+  const source = read('lib/dashboard.ts')
+
+  it('selects RFQ item fields explicitly instead of including them', () => {
+    expect(source, 'lib/dashboard.ts not found').not.toBeNull()
+
+    // The bare form. `include: { items: { orderBy: ... } }` with no `select`
+    // is what returns unitPrice.
+    expect(source).not.toMatch(/items:\s*\{\s*orderBy:\s*\{[^}]*\}\s*\}/)
+  })
+
+  it('never selects the draft price', () => {
+    // Comments are stripped first: the query above explains WHY it withholds
+    // the draft price, and a guard that forbade saying the word would forbid
+    // saying why — leaving the next person to delete the explanation, then
+    // the rule itself.
+    const code = source!.replace(/[/][*][^]*?[*][/]/g, '').replace(/[/][/].*$/gm, '')
+    expect(code).not.toMatch(/unitPrice/)
+  })
+
+  it('still returns the items the client needs to read their own request', () => {
+    // The guard must not pass by the query having been gutted.
+    expect(source).toMatch(/quantity:\s*true/)
+    expect(source).toMatch(/specification:\s*true/)
+  })
+})

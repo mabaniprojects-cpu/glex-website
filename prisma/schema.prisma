@@ -349,6 +349,7 @@ model User {
   savedProducts      SavedProduct[]
   rfqs               RFQ[]                    @relation("RfqCreatedBy")
   assignedRfqs       RFQ[]                    @relation("RfqAssignee")
+  rfqPricings        RfqPricing[]             @relation("RfqPricingUpdatedBy")
   rfqMessages        RFQMessage[]
   rfqActivities      RFQActivity[]
   rfqWorkflowEntries RFQWorkflowEntry[]
@@ -1082,6 +1083,7 @@ model RFQ {
   messages        RFQMessage[]
   activities      RFQActivity[]
   quotations      Quotation[]
+  pricing         RfqPricing?
   shipments       Shipment[]
   opportunities   SourcingOpportunity[]
   workflowEntries RFQWorkflowEntry[]
@@ -1110,9 +1112,14 @@ model RFQItem {
   specification String?       @db.Text
   notes         String?       @db.Text
   sortOrder     Int           @default(0)
+  /// The price sales is working on, per unit, in the RfqPricing currency. A
+  /// DRAFT: it stays editable and is copied onto a QuotationLine when an offer
+  /// is issued, so re-pricing a revision never rewrites what was already sent.
+  unitPrice     Decimal?      @db.Decimal(14, 2)
 
-  rfq     RFQ      @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  rfq            RFQ             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  quotationLines QuotationLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1201,6 +1208,28 @@ model Quotation {
   currency         String    @default("SAR")
   notes            String?   @db.Text
   validUntil       DateTime?
+
+  /// --- The offer, frozen -------------------------------------------------
+  /// Every figure below is a SNAPSHOT taken when the quotation was issued. It
+  /// is never recalculated: the draft on RfqPricing may move afterwards, but
+  /// what the client was sent must still read back exactly as it was sent.
+  /// All are nullable because quotations issued before this existed have none,
+  /// and because an offer may still be sent as a hand-built uploaded document.
+  goodsSubtotal     Decimal?  @db.Decimal(14, 2)
+  freightAmount     Decimal?  @db.Decimal(14, 2)
+  insuranceAmount   Decimal?  @db.Decimal(14, 2)
+  otherCharges      Decimal?  @db.Decimal(14, 2)
+  otherChargesLabel String?
+  /// VAT as a percentage, so a zero-rated export records an explicit 0 rather
+  /// than a null that cannot be told apart from "nobody said".
+  vatRate           Decimal?  @db.Decimal(5, 2)
+  vatAmount         Decimal?  @db.Decimal(14, 2)
+  totalAmount       Decimal?  @db.Decimal(14, 2)
+  incoterm          Incoterm?
+  /// The named place an Incoterm is meaningless without: "CFR Port Sudan".
+  incotermPlace     String?
+  paymentTerms      String?
+  leadTimeDays      Int?
   sentAt           DateTime?
   acceptedAt       DateTime?
   /// Set by the accountant once the order has been invoiced. Finance is read-
@@ -1210,13 +1239,75 @@ model Quotation {
   rejectedAt       DateTime?
   rejectionReason  String?   @db.Text
 
-  rfq  RFQ         @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  file StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  rfq   RFQ             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  file  StoredFile?     @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  lines QuotationLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([rfqId])
+}
+
+/// One priced line of an issued quotation.
+///
+/// A copy of the RFQ item as it stood when the offer went out, not a reference
+/// to it: the description and quantity are duplicated on purpose, so editing
+/// the RFQ afterwards cannot change what a client was quoted.
+model QuotationLine {
+  id          String        @id @default(uuid()) @db.Uuid
+  quotationId String        @db.Uuid
+  /// Kept for traceability only. SetNull: deleting an RFQ line must not erase
+  /// a line of an offer already sent.
+  rfqItemId   String?       @db.Uuid
+  description String
+  quantity    Decimal       @db.Decimal(14, 3)
+  unit        UnitOfMeasure
+  unitPrice   Decimal       @db.Decimal(14, 2)
+  lineTotal   Decimal       @db.Decimal(14, 2)
+  sortOrder   Int           @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  rfqItem   RFQItem?  @relation(fields: [rfqItemId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([quotationId])
+  @@index([rfqItemId])
+}
+
+/// The offer sales is still working on, before it is issued.
+///
+/// Separate from Quotation because the two have opposite jobs: this one is
+/// meant to be edited until it is right, and a Quotation is meant never to
+/// change again. One per RFQ — a revision re-prices the same draft, and the
+/// previous offer survives in its own Quotation row.
+model RfqPricing {
+  id    String @id @default(uuid()) @db.Uuid
+  rfqId String @unique @db.Uuid
+
+  currency          String    @default("USD")
+  freightAmount     Decimal?  @db.Decimal(14, 2)
+  insuranceAmount   Decimal?  @db.Decimal(14, 2)
+  otherCharges      Decimal?  @db.Decimal(14, 2)
+  otherChargesLabel String?
+  /// Defaults to 0: goods leaving the Kingdom are a zero-rated export. A
+  /// domestic buyer is the exception, and has to be set to 15 deliberately.
+  vatRate           Decimal   @default(0) @db.Decimal(5, 2)
+  incoterm          Incoterm?
+  incotermPlace     String?
+  paymentTerms      String?
+  leadTimeDays      Int?
+
+  updatedById String? @db.Uuid
+
+  rfq       RFQ   @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("RfqPricingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([updatedById])
 }
 
 /// A sourcing request routed from an RFQ to a specific approved supplier.

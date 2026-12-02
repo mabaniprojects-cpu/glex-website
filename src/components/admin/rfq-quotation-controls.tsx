@@ -73,18 +73,35 @@ function Feedback({ message }: { message: { kind: 'ok' | 'error'; text: string }
 /**
  * Issues a quotation against an RFQ.
  *
- * The commercial figures live in the uploaded document — there is deliberately
- * no price field anywhere in this application. What is recorded here is that an
- * offer was made, by whom, and until when it stands.
+ * Two shapes, depending on whether the pricing panel above has been filled in.
+ *
+ * Priced: the figures saved there are copied onto the offer and GLEX builds the
+ * document itself. The currency comes from the panel, so this form does not
+ * offer a second one that could contradict it.
+ *
+ * Unpriced: the original behaviour, kept because it still works — the
+ * commercial figures live in a document someone built by hand and uploaded,
+ * and what is recorded here is only that an offer was made and until when it
+ * stands. An uploaded file always wins over a generated one, in both shapes.
  */
-export function IssueQuotationForm({ reference }: { reference: string }) {
+export function IssueQuotationForm({
+  reference,
+  pricedCurrency,
+}: {
+  reference: string
+  /** The panel's currency when every line is priced; null when it is not. */
+  pricedCurrency: string | null
+}) {
   const { run, message, pending, common, rfq } = useRfqAction()
+  const pricing = useTranslations('pricing')
 
   const [fileId, setFileId] = React.useState('')
   const [fileName, setFileName] = React.useState('')
   const [uploading, setUploading] = React.useState(false)
   const [uploadError, setUploadError] = React.useState<string | null>(null)
-  const [currency, setCurrency] = React.useState('SAR')
+  // When the panel has priced the offer it owns the currency; this value is
+  // then only a fallback the server will not use.
+  const [currency, setCurrency] = React.useState(pricedCurrency ?? 'SAR')
   const [validUntil, setValidUntil] = React.useState('')
   const [notes, setNotes] = React.useState('')
 
@@ -134,6 +151,12 @@ export function IssueQuotationForm({ reference }: { reference: string }) {
     >
       <h2 className="text-lg font-semibold">{rfq('issueQuotation')}</h2>
 
+      {pricedCurrency ? (
+        <p className="bg-glex-green-50 text-glex-green-800 mt-3 rounded-lg p-3 text-sm">
+          {pricing('documentGenerated')}
+        </p>
+      ) : null}
+
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field className="sm:col-span-2">
           <FieldLabel>{rfq('quotationFile')}</FieldLabel>
@@ -166,16 +189,20 @@ export function IssueQuotationForm({ reference }: { reference: string }) {
           />
         </Field>
 
-        <Field>
-          <FieldLabel>{'Currency'}</FieldLabel>
-          <FieldSelect value={currency} onChange={(event) => setCurrency(event.target.value)}>
-            {['SAR', 'USD', 'EUR', 'AED'].map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </FieldSelect>
-        </Field>
+        {/* Hidden once the panel owns the currency: two selects for one field
+            is how a document comes out reading "SAR" beside dollar figures. */}
+        {pricedCurrency ? null : (
+          <Field>
+            <FieldLabel>{pricing('currency')}</FieldLabel>
+            <FieldSelect value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              {['SAR', 'USD', 'EUR', 'AED'].map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+        )}
 
         <Field className="sm:col-span-2">
           <FieldLabel>{rfq('quotationNotes')}</FieldLabel>

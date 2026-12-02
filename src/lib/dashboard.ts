@@ -108,7 +108,30 @@ export async function getMyRfq(user: SessionUser, reference: string) {
   return db.rFQ.findFirst({
     where: { reference, deletedAt: null, ...rfqScope(user) },
     include: {
-      items: { orderBy: { sortOrder: 'asc' } },
+      /**
+       * Listed field by field, NOT with a bare `include`.
+       *
+       * `RFQItem.unitPrice` is the price sales is still working on. An
+       * `include` returns every column, so the draft would be serialised into
+       * this page and be readable in its source — a client seeing the number
+       * before it has been approved, or seeing one GLEX decided not to send.
+       * Anything added to RFQItem from here on is withheld until it is added
+       * on purpose. Guarded by `src/lib/__tests__/price-privacy.test.ts`.
+       */
+      items: {
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          quantity: true,
+          unit: true,
+          brand: true,
+          specification: true,
+          notes: true,
+          sortOrder: true,
+          productId: true,
+        },
+      },
       // Internal staff notes must never reach a client.
       messages: {
         where: { isInternal: false },
@@ -132,6 +155,9 @@ export async function getMyRfq(user: SessionUser, reference: string) {
           acceptedAt: true,
           rejectedAt: true,
           fileId: true,
+          // The headline figure of an offer already sent. Safe, and the
+          // client's own: it saves opening the PDF to remember the number.
+          totalAmount: true,
         },
       },
       assignee: { select: { name: true } },

@@ -1,0 +1,160 @@
+'use server'
+
+import { Incoterm, RfqStatus } from '@prisma/client'
+import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
+import { recordAudit } from '@/lib/audit'
+import { requirePermission } from '@/lib/auth-guards'
+import { db } from '@/lib/db'
+
+/**
+ * Pricing an RFQ.
+ *
+ * This is the DRAFT side of a quotation: the figures sales is working on,
+ * saved as often as they like and visible only inside GLEX. Issuing an offer
+ * is a separate, deliberate act in `quotation-actions.ts`, which freezes a
+ * copy of whatever this holds at that moment.
+ *
+ * Nothing written here reaches the client. `getMyRfq` withholds the draft
+ * price field by name, and a test enforces that.
+ */
+
+export type PricingActionResult =
+  { ok: true } | { ok: false; error: 'validation' | 'not_found' | 'closed' | 'server' }
+
+/** An amount as typed. Empty means "not set", which is not the same as zero. */
+const optionalAmount = z
+  .union([z.literal(''), z.coerce.number().nonnegative().max(99_999_999_999.99)])
+  .optional()
+  .transform((value) => (value === '' || value === undefined ? null : value))
+
+const lineSchema = z.object({
+  itemId: z.string().uuid(),
+  unitPrice: optionalAmount,
+})
+
+const pricingSchema = z.object({
+  reference: z.string().trim().min(3).max(40),
+  currency: z.string().trim().length(3),
+  lines: z.array(lineSchema).max(200),
+  freightAmount: optionalAmount,
+  insuranceAmount: optionalAmount,
+  otherCharges: optionalAmount,
+  otherChargesLabel: z.string().trim().max(80).optional(),
+  // A percentage, not a fraction. 0 is the common answer and a valid one.
+  vatRate: z.coerce.number().min(0).max(100),
+  incoterm: z.union([z.literal(''), z.nativeEnum(Incoterm)]).optional(),
+  incotermPlace: z.string().trim().max(120).optional(),
+  paymentTerms: z.string().trim().max(300).optional(),
+  leadTimeDays: z
+    .union([z.literal(''), z.coerce.number().int().min(0).max(3650)])
+    .optional()
+    .transform((value) => (value === '' || value === undefined ? null : value)),
+})
+
+export async function saveRfqPricing(input: unknown): Promise<PricingActionResult> {
+  const user = await requirePermission('rfq:quote')
+
+  const parsed = pricingSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: 'validation' }
+
+  const data = parsed.data
+
+  const rfq = await db.rFQ.findFirst({
+    where: { reference: data.reference, deletedAt: null },
+    select: {
+      id: true,
+      status: true,
+      items: { select: { id: true } },
+    },
+  })
+  if (!rfq) return { ok: false, error: 'not_found' }
+
+  if (
+    rfq.status === RfqStatus.CANCELLED ||
+    rfq.status === RfqStatus.REJECTED ||
+    rfq.status === RfqStatus.EXPIRED
+  ) {
+    return { ok: false, error: 'closed' }
+  }
+
+  /**
+   * Every line must belong to THIS RFQ.
+   *
+   * The ids arrive from the browser, so without this check a staff member
+   * could price another client's RFQ by editing one field in the request.
+   */
+  const ownIds = new Set(rfq.items.map((item) => item.id))
+  if (data.lines.some((line) => !ownIds.has(line.itemId))) {
+    return { ok: false, error: 'validation' }
+  }
+
+  try {
+    await db.$transaction(async (tx) => {
+      for (const line of data.lines) {
+        await tx.rFQItem.update({
+          where: { id: line.itemId },
+          data: { unitPrice: line.unitPrice },
+        })
+      }
+
+      await tx.rfqPricing.upsert({
+        where: { rfqId: rfq.id },
+        create: {
+          rfqId: rfq.id,
+          currency: data.currency.toUpperCase(),
+          freightAmount: data.freightAmount,
+          insuranceAmount: data.insuranceAmount,
+          otherCharges: data.otherCharges,
+          otherChargesLabel: data.otherChargesLabel || null,
+          vatRate: data.vatRate,
+          incoterm: data.incoterm || null,
+          incotermPlace: data.incotermPlace || null,
+          paymentTerms: data.paymentTerms || null,
+          leadTimeDays: data.leadTimeDays,
+          updatedById: user.id,
+        },
+        update: {
+          currency: data.currency.toUpperCase(),
+          freightAmount: data.freightAmount,
+          insuranceAmount: data.insuranceAmount,
+          otherCharges: data.otherCharges,
+          otherChargesLabel: data.otherChargesLabel || null,
+          vatRate: data.vatRate,
+          incoterm: data.incoterm || null,
+          incotermPlace: data.incotermPlace || null,
+          paymentTerms: data.paymentTerms || null,
+          leadTimeDays: data.leadTimeDays,
+          updatedById: user.id,
+        },
+      })
+
+      /**
+       * Audited, but the figures are not copied into the audit row.
+       *
+       * A draft is saved over and over while an offer is worked out; writing
+       * every intermediate price into the audit log would turn it into a
+       * pricing history nobody asked for. What matters is who touched the
+       * commercial terms of which RFQ, and when.
+       */
+      await recordAudit(
+        {
+          actorId: user.id,
+          action: 'rfq.pricing_saved',
+          entityType: 'RFQ',
+          entityId: rfq.id,
+          after: { reference: data.reference, currency: data.currency.toUpperCase() },
+        },
+        tx
+      )
+    })
+
+    // Staff pages only. The client's view of this RFQ is unchanged by pricing,
+    // and revalidating it would be a lie about what happened.
+    revalidatePath('/[locale]/admin/rfqs/[reference]', 'page')
+    return { ok: true }
+  } catch (error) {
+    console.error('[pricing] Save failed:', error)
+    return { ok: false, error: 'server' }
+  }
+}

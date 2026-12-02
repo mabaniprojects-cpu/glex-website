@@ -160,7 +160,12 @@ export async function getRfqForAdmin(reference: string) {
           file: { select: { id: true, originalName: true } },
         },
       },
-      quotations: { orderBy: { version: 'desc' } },
+      quotations: {
+        orderBy: { version: 'desc' },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      },
+      // The working price draft. Staff only; see getMyRfq for the client side.
+      pricing: true,
     },
   })
 }

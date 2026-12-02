@@ -14,6 +14,12 @@ export const GLEX_COMPANY = {
   tagline: 'From KSA to the World',
 
   crNumber: '4030472336',
+  /**
+   * The VAT registration. Required on a Saudi tax invoice, and expected on a
+   * quotation that may become one, so it is printed on every offer GLEX
+   * issues. Fifteen digits, beginning and ending with 3, as ZATCA issues them.
+   */
+  vatNumber: '311261809710003',
 
   phoneDisplay: '+966 9200 31827',
   /** Digits only, for `tel:` links. */
@@ -25,6 +31,12 @@ export const GLEX_COMPANY = {
     name: 'Global Export House',
     addressLines: [
       'King Road Tower',
+      /**
+       * The office is numbered 1003 on the building's own directory, which is
+       * floor 10, office 03. Quotations print "Office 1003" because that is
+       * what reaches a courier; the site keeps the longer form, which is what
+       * a visitor needs to find the door.
+       */
       'Floor 10, Office 03',
       'Ash Shati District',
       'P.O. Box 442',
