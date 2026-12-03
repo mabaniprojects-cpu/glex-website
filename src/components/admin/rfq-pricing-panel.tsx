@@ -6,6 +6,7 @@ import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldInput, FieldLabel, FieldSelect } from '@/components/ui/field'
 import { useRouter } from '@/i18n/navigation'
+import { localeLabels, locales } from '@/i18n/routing'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
 import { computeTotals, formatAmount, parseAmount } from '@/lib/quotation-pricing'
 
@@ -48,6 +49,7 @@ export type PricingDraft = {
   incoterm: string | null
   incotermPlace: string | null
   paymentTerms: string | null
+  documentLanguage: string
   leadTimeDays: number | null
 }
 
@@ -82,6 +84,7 @@ export function RfqPricingPanel({
     Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
   )
   const [currency, setCurrency] = React.useState(draft?.currency ?? 'USD')
+  const [documentLanguage, setDocumentLanguage] = React.useState(draft?.documentLanguage ?? 'en')
   const [freight, setFreight] = React.useState(initialAmount(draft?.freightAmount ?? null))
   const [insurance, setInsurance] = React.useState(initialAmount(draft?.insuranceAmount ?? null))
   const [other, setOther] = React.useState(initialAmount(draft?.otherCharges ?? null))
@@ -115,6 +118,7 @@ export function RfqPricingPanel({
       const result = await saveRfqPricing({
         reference,
         currency,
+        documentLanguage,
         lines: items.map((item) => ({
           itemId: item.id,
           unitPrice: prices[item.id]?.trim() === '' ? '' : (parseAmount(prices[item.id]) ?? ''),
@@ -242,6 +246,21 @@ export function RfqPricingPanel({
               </option>
             ))}
           </FieldSelect>
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('documentLanguage')}</FieldLabel>
+          <FieldSelect
+            value={documentLanguage}
+            onChange={(event) => setDocumentLanguage(event.target.value)}
+          >
+            {locales.map((code) => (
+              <option key={code} value={code}>
+                {localeLabels[code]}
+              </option>
+            ))}
+          </FieldSelect>
+          <FieldDescription>{t('documentLanguageHint')}</FieldDescription>
         </Field>
 
         <Field>

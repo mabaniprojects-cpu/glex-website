@@ -520,7 +520,9 @@
     "version": "Revision {n}",
     "issued": "Issued",
     "noDocument": "No document attached.",
-    "noQuotations": "No offer has been issued yet."
+    "noQuotations": "No offer has been issued yet.",
+    "documentLanguage": "Document language",
+    "documentLanguageHint": "The language the PDF sent to the client is written in."
   },
   "tracking": {
     "title": "Shipment Tracking",
@@ -1274,5 +1276,42 @@
     "forbiddenBody": "Your account doesn't have permission to view this page.",
     "rateLimited": "Too many requests. Please wait a moment and try again.",
     "uploadFailed": "That file could not be uploaded. Please try again."
+  },
+  "quotationDocument": {
+    "title": "QUOTATION",
+    "revision": "Revision {n}",
+    "to": "TO",
+    "againstRfq": "AGAINST RFQ",
+    "issued": "ISSUED",
+    "received": "Received {date}",
+    "validUntil": "Valid until {date}",
+    "validityOnRequest": "Validity on request",
+    "colDescription": "DESCRIPTION",
+    "colQuantity": "QTY",
+    "colUnit": "UNIT",
+    "colUnitPrice": "UNIT PRICE",
+    "colAmount": "AMOUNT",
+    "goodsSubtotal": "Goods subtotal",
+    "freight": "Freight",
+    "insurance": "Insurance",
+    "otherCharges": "Other charges",
+    "vatZeroRated": "VAT — export, zero-rated (0%)",
+    "vatAtRate": "VAT ({rate}%)",
+    "total": "Total",
+    "incoterm": "INCOTERM",
+    "payment": "PAYMENT",
+    "leadTime": "LEAD TIME",
+    "origin": "ORIGIN",
+    "notes": "NOTES",
+    "asAgreed": "As agreed",
+    "onConfirmation": "On confirmation",
+    "leadTimeValue": "{days} days from confirmed order",
+    "incotermsEdition": "(Incoterms 2020)",
+    "originCountry": "Kingdom of Saudi Arabia",
+    "addressLine1": "King Road Tower, Office 1003",
+    "addressLine2": "Ash Shati District, P.O. Box 442",
+    "addressLine3": "Jeddah 21411, Kingdom of Saudi Arabia",
+    "crLabel": "CR",
+    "vatLabel": "VAT"
   }
 }

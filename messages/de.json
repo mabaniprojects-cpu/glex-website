@@ -520,7 +520,9 @@
     "version": "Revision {n}",
     "issued": "Ausgestellt",
     "noDocument": "Kein Dokument angehängt.",
-    "noQuotations": "Es wurde noch kein Angebot herausgegeben."
+    "noQuotations": "Es wurde noch kein Angebot herausgegeben.",
+    "documentLanguage": "Dokumentsprache",
+    "documentLanguageHint": "Die Sprache, in der das PDF für den Kunden erstellt wird."
   },
   "tracking": {
     "title": "Sendungsverfolgung",
@@ -1274,5 +1276,42 @@
     "forbiddenBody": "Ihr Konto verfügt nicht über die Berechtigung, diese Seite zu sehen.",
     "rateLimited": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "uploadFailed": "Die Datei konnte nicht hochgeladen werden. Bitte erneut versuchen."
+  },
+  "quotationDocument": {
+    "title": "ANGEBOT",
+    "revision": "Revision {n}",
+    "to": "AN",
+    "againstRfq": "ZU ANFRAGE",
+    "issued": "AUSGESTELLT",
+    "received": "Eingegangen {date}",
+    "validUntil": "Gültig bis {date}",
+    "validityOnRequest": "Gültigkeit auf Anfrage",
+    "colDescription": "BESCHREIBUNG",
+    "colQuantity": "MENGE",
+    "colUnit": "EINHEIT",
+    "colUnitPrice": "EINZELPREIS",
+    "colAmount": "BETRAG",
+    "goodsSubtotal": "Warenwert",
+    "freight": "Fracht",
+    "insurance": "Versicherung",
+    "otherCharges": "Sonstige Kosten",
+    "vatZeroRated": "USt. — Ausfuhr, nullsatzbesteuert (0 %)",
+    "vatAtRate": "USt. ({rate} %)",
+    "total": "Gesamt",
+    "incoterm": "LIEFERBEDINGUNG",
+    "payment": "ZAHLUNG",
+    "leadTime": "LIEFERZEIT",
+    "origin": "URSPRUNG",
+    "notes": "ANMERKUNGEN",
+    "asAgreed": "Nach Vereinbarung",
+    "onConfirmation": "Nach Auftragsbestätigung",
+    "leadTimeValue": "{days} Tage ab Auftragsbestätigung",
+    "incotermsEdition": "(Incoterms 2020)",
+    "originCountry": "Königreich Saudi-Arabien",
+    "addressLine1": "King Road Tower, Büro 1003",
+    "addressLine2": "Ash Shati District, Postfach 442",
+    "addressLine3": "Dschidda 21411, Königreich Saudi-Arabien",
+    "crLabel": "HR-Nr.",
+    "vatLabel": "USt-Nr."
   }
 }

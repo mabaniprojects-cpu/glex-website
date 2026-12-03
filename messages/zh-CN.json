@@ -520,7 +520,9 @@
     "version": "第 {n} 版",
     "issued": "发出于",
     "noDocument": "未附带文件。",
-    "noQuotations": "尚未发出报价。"
+    "noQuotations": "尚未发出报价。",
+    "documentLanguage": "文件语言",
+    "documentLanguageHint": "发送给客户的 PDF 所使用的语言。"
   },
   "tracking": {
     "title": "货运追踪",
@@ -1274,5 +1276,42 @@
     "forbiddenBody": "您的账户没有查看此页面的权限。",
     "rateLimited": "请求过于频繁，请稍候片刻后重试。",
     "uploadFailed": "该文件上传失败，请重试。"
+  },
+  "quotationDocument": {
+    "title": "报价单",
+    "revision": "第 {n} 版",
+    "to": "致",
+    "againstRfq": "对应询价单",
+    "issued": "签发日期",
+    "received": "收到日期 {date}",
+    "validUntil": "有效期至 {date}",
+    "validityOnRequest": "有效期另议",
+    "colDescription": "品名规格",
+    "colQuantity": "数量",
+    "colUnit": "单位",
+    "colUnitPrice": "单价",
+    "colAmount": "金额",
+    "goodsSubtotal": "货物小计",
+    "freight": "运费",
+    "insurance": "保险费",
+    "otherCharges": "其他费用",
+    "vatZeroRated": "增值税 — 出口零税率（0%）",
+    "vatAtRate": "增值税（{rate}%）",
+    "total": "总计",
+    "incoterm": "贸易术语",
+    "payment": "付款方式",
+    "leadTime": "交货期",
+    "origin": "原产地",
+    "notes": "备注",
+    "asAgreed": "按约定",
+    "onConfirmation": "订单确认后",
+    "leadTimeValue": "订单确认后 {days} 天",
+    "incotermsEdition": "（Incoterms 2020）",
+    "originCountry": "沙特阿拉伯王国",
+    "addressLine1": "King Road Tower, Office 1003",
+    "addressLine2": "Ash Shati District, P.O. Box 442",
+    "addressLine3": "沙特阿拉伯王国 吉达 21411",
+    "crLabel": "商业登记号",
+    "vatLabel": "增值税号"
   }
 }

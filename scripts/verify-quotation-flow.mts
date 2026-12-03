@@ -21,6 +21,8 @@ import { nextReference, REFERENCE_SCOPES } from '../src/lib/references'
 import { getStorageProvider } from '../src/lib/storage'
 
 const reference = process.argv[2]
+// Optional fourth argument: the document language to issue in.
+const language = process.argv[4] ?? 'en'
 if (!reference) {
   console.error('Usage: npx tsx scripts/verify-quotation-flow.mts <RFQ reference>')
   process.exit(1)
@@ -66,6 +68,7 @@ await db.rfqPricing.upsert({
   create: {
     rfqId: rfq.id,
     currency: 'USD',
+    documentLanguage: language,
     freightAmount: 6800,
     insuranceAmount: 540,
     otherCharges: 150,
@@ -76,7 +79,7 @@ await db.rfqPricing.upsert({
     paymentTerms: '30% advance, 70% against bill of lading',
     leadTimeDays: 35,
   },
-  update: { currency: 'USD', freightAmount: 6800, insuranceAmount: 540 },
+  update: { currency: 'USD', documentLanguage: language, freightAmount: 6800, insuranceAmount: 540 },
 })
 pass('pricing draft saved')
 
@@ -124,6 +127,7 @@ const quotation = await db.$transaction(async (tx) => {
       reference: quotationRef,
       version: rfq._count.quotations + 1,
       currency: priced.pricing!.currency,
+      documentLanguage: priced.pricing!.documentLanguage,
       validUntil: new Date(Date.now() + 29 * 24 * 60 * 60 * 1000),
       sentAt: new Date(),
       notes: 'Prices are firm for the validity period above.',

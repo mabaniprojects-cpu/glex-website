@@ -143,3 +143,58 @@ describe('pricing message keys', () => {
     expect(unused).toEqual([])
   })
 })
+
+/**
+ * The words printed on the document itself.
+ *
+ * `verify-locales.mjs` already proves the five catalogues hold the same keys.
+ * What it cannot see is whether the renderer asks for a key none of them has:
+ * the lookup falls back to the key name, so a typo would print "colUnitPrice"
+ * in the column heading of a document already on its way to a client.
+ */
+describe('quotation document message keys', () => {
+  const ROOT = path.join(__dirname, '..', '..')
+  const LOCALES = ['en', 'ar', 'de', 'fr', 'zh-CN'] as const
+
+  const catalogues = Object.fromEntries(
+    LOCALES.map((locale) => [
+      locale,
+      (
+        JSON.parse(
+          readFileSync(path.join(ROOT, '..', 'messages', locale + '.json'), 'utf8')
+        ) as { quotationDocument: Record<string, string> }
+      ).quotationDocument,
+    ])
+  ) as Record<(typeof LOCALES)[number], Record<string, string>>
+
+  const source = readFileSync(path.join(ROOT, 'lib', 'quotation-pdf.ts'), 'utf8')
+  const asked = [...source.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map((match) => match[1]!)
+
+  it('asks for at least the headings a quotation must have', () => {
+    for (const key of ['title', 'colDescription', 'colAmount', 'total', 'origin']) {
+      expect(asked).toContain(key)
+    }
+  })
+
+  it.each(LOCALES)('%s has every key the renderer asks for', (locale) => {
+    const missing = [...new Set(asked)].filter((key) => catalogues[locale][key] === undefined)
+    expect(missing).toEqual([])
+  })
+
+  it('has no document key that the renderer never asks for', () => {
+    const unused = Object.keys(catalogues.en).filter((key) => !asked.includes(key))
+    expect(unused).toEqual([])
+  })
+
+  it('keeps the placeholders identical across languages', () => {
+    // "{days} days from confirmed order" must still carry {days} in Arabic,
+    // or the number silently vanishes from the offer.
+    for (const key of Object.keys(catalogues.en)) {
+      const expected = [...catalogues.en[key]!.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+      for (const locale of LOCALES) {
+        const actual = [...catalogues[locale][key]!.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+        expect(actual, locale + '.' + key).toEqual(expected)
+      }
+    }
+  })
+})

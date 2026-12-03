@@ -175,6 +175,10 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
                 incotermPlace: pricing!.incotermPlace,
                 paymentTerms: pricing!.paymentTerms,
                 leadTimeDays: pricing!.leadTimeDays,
+                // Frozen with the figures. Rebuilding the document a year
+                // later must produce the language the client was sent, not
+                // whatever the draft has drifted to since.
+                documentLanguage: pricing!.documentLanguage,
                 lines: {
                   create: rfq.items.map((item, index) => ({
                     rfqItemId: item.id,

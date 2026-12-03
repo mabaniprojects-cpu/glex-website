@@ -468,6 +468,7 @@ export default async function AdminRfqDetailPage({
                       rfq.pricing
                         ? {
                             currency: rfq.pricing.currency,
+                            documentLanguage: rfq.pricing.documentLanguage,
                             freightAmount:
                               rfq.pricing.freightAmount === null
                                 ? null

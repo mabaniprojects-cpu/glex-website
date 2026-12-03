@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeTotals, parseAmount } from '@/lib/quotation-pricing'
+import { computeTotals, formatAmount, parseAmount } from '@/lib/quotation-pricing'
 
 const NO_CHARGES = {
   freightAmount: null,
@@ -120,5 +120,27 @@ describe('parseAmount', () => {
   it('refuses anything that is not a non-negative number', () => {
     expect(parseAmount('abc')).toBeNull()
     expect(parseAmount('-5')).toBeNull()
+  })
+})
+
+describe('formatAmount across the document languages', () => {
+  it('uses a separator the PDF fonts can actually print', () => {
+    // French groups with U+202F, which is outside WinAnsi: a French offer
+    // printed "45?500,50" until this was normalised.
+    const french = formatAmount(45500.5, 'fr')
+    expect(french).not.toMatch(/[\u202F\u2009]/)
+    expect(french).toBe('45\u00A0500,50')
+  })
+
+  it('keeps each language its own grouping and decimal mark', () => {
+    expect(formatAmount(45500.5, 'en')).toBe('45,500.50')
+    expect(formatAmount(45500.5, 'de')).toBe('45.500,50')
+    expect(formatAmount(45500.5, 'zh-CN')).toBe('45,500.50')
+  })
+
+  it('keeps Western digits in Arabic', () => {
+    // An Arabic commercial invoice in Saudi Arabia uses Western digits; the
+    // Arabic-Indic set would be wrong on an export document.
+    expect(formatAmount(45500.5, 'ar')).toBe('45,500.50')
   })
 })

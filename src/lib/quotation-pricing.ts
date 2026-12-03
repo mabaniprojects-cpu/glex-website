@@ -119,10 +119,19 @@ export function computeTotals(lines: PricingLine[], charges: PricingCharges): Pr
  * recognise, and an export offer should be unambiguous about its currency.
  */
 export function formatAmount(amount: number, locale = 'en'): string {
-  return new Intl.NumberFormat(locale === 'ar' ? 'en' : locale, {
+  const formatted = new Intl.NumberFormat(locale === 'ar' ? 'en' : locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount)
+
+  /**
+   * French groups thousands with a NARROW no-break space (U+202F), which the
+   * standard PDF fonts cannot encode — "45 500,50" printed as "45?500,50" on
+   * a French offer. The ordinary no-break space is in WinAnsi, looks the same
+   * to a reader, and still never breaks across a line, so the separator is
+   * normalised here rather than left to surprise whichever renderer meets it.
+   */
+  return formatted.replace(/[  ]/g, ' ')
 }
 
 /** Parses a typed amount, tolerating thousands separators and blanks. */

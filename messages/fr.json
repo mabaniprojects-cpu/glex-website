@@ -520,7 +520,9 @@
     "version": "Révision {n}",
     "issued": "Émis",
     "noDocument": "Aucun document joint.",
-    "noQuotations": "Aucune offre n'a encore été émise."
+    "noQuotations": "Aucune offre n'a encore été émise.",
+    "documentLanguage": "Langue du document",
+    "documentLanguageHint": "La langue du PDF envoyé au client."
   },
   "tracking": {
     "title": "Suivi des expéditions",
@@ -1274,5 +1276,42 @@
     "forbiddenBody": "Votre compte n'est pas autorisé à consulter cette page.",
     "rateLimited": "Trop de requêtes. Veuillez patienter un instant avant de réessayer.",
     "uploadFailed": "Ce fichier n’a pas pu être téléversé. Veuillez réessayer."
+  },
+  "quotationDocument": {
+    "title": "DEVIS",
+    "revision": "Révision {n}",
+    "to": "À",
+    "againstRfq": "RÉFÉRENCE DEMANDE",
+    "issued": "ÉMIS LE",
+    "received": "Reçue le {date}",
+    "validUntil": "Valable jusqu'au {date}",
+    "validityOnRequest": "Validité sur demande",
+    "colDescription": "DÉSIGNATION",
+    "colQuantity": "QTÉ",
+    "colUnit": "UNITÉ",
+    "colUnitPrice": "PRIX UNITAIRE",
+    "colAmount": "MONTANT",
+    "goodsSubtotal": "Total marchandises",
+    "freight": "Fret",
+    "insurance": "Assurance",
+    "otherCharges": "Autres frais",
+    "vatZeroRated": "TVA — exportation, taux zéro (0 %)",
+    "vatAtRate": "TVA ({rate} %)",
+    "total": "Total",
+    "incoterm": "INCOTERM",
+    "payment": "PAIEMENT",
+    "leadTime": "DÉLAI",
+    "origin": "ORIGINE",
+    "notes": "REMARQUES",
+    "asAgreed": "Selon accord",
+    "onConfirmation": "À la confirmation",
+    "leadTimeValue": "{days} jours à compter de la confirmation de commande",
+    "incotermsEdition": "(Incoterms 2020)",
+    "originCountry": "Royaume d'Arabie saoudite",
+    "addressLine1": "King Road Tower, bureau 1003",
+    "addressLine2": "Quartier Ash Shati, B.P. 442",
+    "addressLine3": "Djeddah 21411, Royaume d'Arabie saoudite",
+    "crLabel": "RC",
+    "vatLabel": "N° TVA"
   }
 }

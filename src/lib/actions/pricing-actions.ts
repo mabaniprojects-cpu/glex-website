@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
+import { DOCUMENT_LANGUAGES } from '@/lib/quotation-pdf'
 
 /**
  * Pricing an RFQ.
@@ -36,6 +37,10 @@ const lineSchema = z.object({
 const pricingSchema = z.object({
   reference: z.string().trim().min(3).max(40),
   currency: z.string().trim().length(3),
+  // The language the PDF will be written in. Validated against the site’s
+  // own locale list, so a hand-posted value cannot ask for a font we do not
+  // ship.
+  documentLanguage: z.enum(DOCUMENT_LANGUAGES),
   lines: z.array(lineSchema).max(200),
   freightAmount: optionalAmount,
   insuranceAmount: optionalAmount,
@@ -103,6 +108,7 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
         create: {
           rfqId: rfq.id,
           currency: data.currency.toUpperCase(),
+          documentLanguage: data.documentLanguage,
           freightAmount: data.freightAmount,
           insuranceAmount: data.insuranceAmount,
           otherCharges: data.otherCharges,
@@ -116,6 +122,7 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
         },
         update: {
           currency: data.currency.toUpperCase(),
+          documentLanguage: data.documentLanguage,
           freightAmount: data.freightAmount,
           insuranceAmount: data.insuranceAmount,
           otherCharges: data.otherCharges,

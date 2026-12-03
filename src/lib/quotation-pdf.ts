@@ -1,23 +1,67 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import PDFDocument from 'pdfkit'
+import arMessages from '../../messages/ar.json'
+import deMessages from '../../messages/de.json'
+import enMessages from '../../messages/en.json'
+import frMessages from '../../messages/fr.json'
+import zhMessages from '../../messages/zh-CN.json'
 import { GLEX_COMPANY } from '@/lib/company'
+import { drawText, measureText, registerDocumentFonts } from '@/lib/pdf-text'
 import { formatAmount } from '@/lib/quotation-pricing'
 
 /**
- * Renders a quotation as a PDF on GLEX letterhead.
+ * Renders a quotation as a PDF on GLEX letterhead, in any of the five
+ * languages the site speaks.
  *
- * The document is ENGLISH ONLY, deliberately. pdfkit draws glyphs in the order
- * it is handed them and performs no bidirectional reordering or Arabic shaping,
- * so an Arabic quotation would come out as disconnected letters in reverse —
- * worse than not offering one. An Arabic offer needs a shaping layer and an
- * embedded Arabic face; until then the covering email carries the client's
- * own language.
+ * The language is chosen per quotation and frozen onto it when the offer is
+ * issued, so regenerating reproduces the document that was sent rather than
+ * whatever the person pressing the button prefers today.
+ *
+ * Arabic is a genuine right-to-left document: the letterhead, the table and
+ * the totals are mirrored, not merely translated. The three things that make
+ * that possible — an embedded face, contextual shaping and the bidirectional
+ * algorithm — live in `pdf-text.ts`, which every piece of text on this page
+ * goes through.
  *
  * Everything the caller passes is already computed: this module formats, it
  * does not price. The figures come from `quotation-pricing.ts`, so the screen,
  * the database and the paper cannot disagree.
  */
+
+export { printable } from '@/lib/pdf-text'
+
+export const DOCUMENT_LANGUAGES = ['en', 'ar', 'de', 'fr', 'zh-CN'] as const
+export type DocumentLanguage = (typeof DOCUMENT_LANGUAGES)[number]
+
+export function isDocumentLanguage(value: unknown): value is DocumentLanguage {
+  return typeof value === 'string' && (DOCUMENT_LANGUAGES as readonly string[]).includes(value)
+}
+
+/**
+ * The catalogues, imported rather than fetched through `getTranslations`.
+ *
+ * A document must be buildable outside a request — from a script, or from a
+ * background job — and next-intl resolves to its client build there, throwing
+ * "getTranslations is not supported in Client Components". Importing the JSON
+ * keeps one source of truth without needing a request context.
+ */
+const CATALOGUES: Record<DocumentLanguage, { quotationDocument: Record<string, string>; units: Record<string, string> }> = {
+  en: enMessages,
+  ar: arMessages,
+  de: deMessages,
+  fr: frMessages,
+  'zh-CN': zhMessages,
+}
+
+/** English date conventions, but day-first as GLEX has always written them. */
+const DATE_LOCALE: Record<DocumentLanguage, string> = {
+  en: 'en-GB',
+  ar: 'ar',
+  de: 'de',
+  fr: 'fr',
+  'zh-CN': 'zh-CN',
+}
 
 export type QuotationLineInput = {
   description: string
@@ -38,6 +82,8 @@ export type QuotationDocumentInput = {
   currency: string
   rfqReference: string
   rfqSubmittedAt: Date | null
+  /** Defaults to English when an older quotation has none recorded. */
+  language?: DocumentLanguage
   client: {
     company: string | null
     contact: string | null
@@ -68,7 +114,7 @@ const MARGIN = 50
 const PAGE_WIDTH = 595.28
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2
 
-/** Column widths. Right-aligned except description and unit. Sums to 495.28. */
+/** Column widths, in logical order. Sums to 495.28. */
 const COL = {
   description: 200.28,
   quantity: 52,
@@ -79,55 +125,54 @@ const COL = {
   amount: 85,
 }
 
+type Doc = InstanceType<typeof PDFDocument>
+
 /**
- * The characters the standard PDF fonts can actually print.
+ * Everything the drawing helpers need to know about the document's language.
  *
- * pdfkit encodes Helvetica as WinAnsi, which covers Latin-1 plus a named set
- * between 0x80 and 0x9F. Anything else is not rejected — it is silently
- * encoded as whatever byte falls out, so an Arabic product name came out as
- * "bO/dAE/" and a Chinese one as punctuation. A quotation full of plausible
- * Latin nonsense is worse than one with obvious gaps, because nobody proof-
- * reads a generated document for a language they were not expecting.
- *
- * An RFQ line is free text, and GLEX's clients write Arabic, so this is a
- * matter of when, not whether. Unprintable characters become "?" so that staff
- * see the problem on screen before the offer leaves. Printing those languages
- * properly needs an embedded font and a shaping layer; see the note at the top.
+ * `place` is the whole of the right-to-left story as far as layout goes: a
+ * helper is given the position a column would occupy in an English document
+ * and returns where it belongs in this one. Mirroring the box and mirroring
+ * the alignment inside it produces a true mirror rather than Arabic words
+ * poured into a left-to-right skeleton.
  */
-const WINANSI_EXTRA = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ'.split(''))
-
-export function printable(text: string): string {
-  let out = ''
-  let lastWasPlaceholder = false
-
-  for (const character of text) {
-    const code = character.codePointAt(0)!
-    const ok =
-      character === '\n' ||
-      (code >= 0x20 && code <= 0x7e) ||
-      (code >= 0xa0 && code <= 0xff) ||
-      WINANSI_EXTRA.has(character)
-
-    if (ok) {
-      out += character
-      lastWasPlaceholder = false
-    } else if (!lastWasPlaceholder) {
-      // One marker per run, so a whole Arabic phrase is not a wall of "?".
-      out += '?'
-      lastWasPlaceholder = true
-    }
-  }
-
-  return out
+type Ctx = {
+  doc: Doc
+  rtl: boolean
+  language: DocumentLanguage
+  t: (key: string, vars?: Record<string, string | number>) => string
+  money: (amount: number) => string
+  date: (value: Date) => string
+  /** Logical x and width in, physical x out. */
+  place: (x: number, width: number) => number
 }
 
-function formatDate(value: Date): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Asia/Riyadh',
-  }).format(value)
+function makeContext(doc: Doc, language: DocumentLanguage): Ctx {
+  const strings = CATALOGUES[language].quotationDocument
+  const rtl = language === 'ar'
+
+  return {
+    doc,
+    rtl,
+    language,
+    t: (key, vars) => {
+      const template = strings[key] ?? CATALOGUES.en.quotationDocument[key] ?? key
+      if (!vars) return template
+      return Object.entries(vars).reduce(
+        (text, [name, value]) => text.replaceAll('{' + name + '}', String(value)),
+        template
+      )
+    },
+    money: (amount) => formatAmount(amount, language),
+    date: (value) =>
+      new Intl.DateTimeFormat(DATE_LOCALE[language], {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'Asia/Riyadh',
+      }).format(value),
+    place: (x, width) => (rtl ? MARGIN + CONTENT_WIDTH - (x - MARGIN) - width : x),
+  }
 }
 
 /**
@@ -148,18 +193,23 @@ async function loadLogo(): Promise<Buffer | null> {
 
 export async function renderQuotationPdf(input: QuotationDocumentInput): Promise<Buffer> {
   const logo = await loadLogo()
+  const language = input.language ?? 'en'
 
   const doc = new PDFDocument({
     size: 'A4',
     margin: MARGIN,
     bufferPages: true,
     info: {
-      Title: 'Quotation ' + input.reference,
+      Title: CATALOGUES[language].quotationDocument.title + ' ' + input.reference,
       Author: GLEX_COMPANY.legalName,
       Subject: 'Quotation against ' + input.rfqReference,
       Creator: GLEX_COMPANY.website,
     },
   })
+
+  registerDocumentFonts(doc)
+  const ctx = makeContext(doc, language)
+  const { t, money, date, place, rtl } = ctx
 
   const chunks: Buffer[] = []
   doc.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -172,159 +222,181 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   const headerTop = doc.y
 
   if (logo) {
-    doc.image(logo, MARGIN, headerTop, { width: 170 })
+    doc.image(logo, place(MARGIN, 170), headerTop, { width: 170 })
   } else {
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(22)
-      .fillColor(INK)
-      .text(GLEX_COMPANY.brandName, MARGIN, headerTop)
-    doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(GLEX_COMPANY.legalName.toUpperCase())
+    drawText(doc, GLEX_COMPANY.brandName, {
+      x: place(MARGIN, 300),
+      y: headerTop,
+      width: 300,
+      align: 'start',
+      rtl,
+      size: 22,
+      bold: true,
+      color: INK,
+    })
   }
 
   const issuerLines = [
-    'King Road Tower, Office 1003',
-    'Ash Shati District, P.O. Box 442',
-    'Jeddah 21411, Kingdom of Saudi Arabia',
-    'CR ' + GLEX_COMPANY.crNumber + '   |   VAT ' + GLEX_COMPANY.vatNumber,
+    t('addressLine1'),
+    t('addressLine2'),
+    t('addressLine3'),
+    t('crLabel') + ' ' + GLEX_COMPANY.crNumber + '   |   ' + t('vatLabel') + ' ' + GLEX_COMPANY.vatNumber,
     GLEX_COMPANY.phoneDisplay + '   |   www.exporthouse.com.sa',
-  ]
-  doc
-    .font('Helvetica')
-    .fontSize(8)
-    .fillColor(MUTED)
-    .text(issuerLines.join('\n'), MARGIN + CONTENT_WIDTH - 230, headerTop + 2, {
-      width: 230,
-      align: 'right',
-      lineGap: 1.5,
-    })
+  ].join('\n')
+
+  const issuerBottom = drawText(doc, issuerLines, {
+    x: place(MARGIN + CONTENT_WIDTH - 230, 230),
+    y: headerTop + 2,
+    width: 230,
+    align: 'end',
+    rtl,
+    size: 8,
+    color: MUTED,
+    lineGap: 1.5,
+  })
 
   // The letterhead is two independent blocks, so the cursor goes below
   // whichever of them ran longer.
-  doc.y = Math.max(doc.y, headerTop + (logo ? 78 : 70))
-  doc.x = MARGIN
+  doc.y = Math.max(issuerBottom, headerTop + (logo ? 78 : 70))
 
   // --- Title ---------------------------------------------------------------
   rule(doc, 1.6, INK)
-  doc.moveDown(0.5)
+  doc.y += 8
 
   const titleTop = doc.y
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(15)
-    .fillColor(INK)
-    .text('QUOTATION', MARGIN, titleTop, { characterSpacing: 1 })
-  doc
-    .font('Helvetica')
-    .fontSize(9.5)
-    .fillColor(MUTED)
-    .text(
-      input.version > 1 ? input.reference + '   ·   Revision ' + input.version : input.reference,
-      MARGIN,
-      titleTop + 3,
-      { width: CONTENT_WIDTH, align: 'right' }
-    )
-  doc.x = MARGIN
-  doc.y = titleTop + 22
+  drawText(doc, t('title'), {
+    x: place(MARGIN, 300),
+    y: titleTop,
+    width: 300,
+    align: 'start',
+    rtl,
+    size: 15,
+    bold: true,
+    color: INK,
+    characterSpacing: rtl ? 0 : 1,
+  })
+  drawText(
+    doc,
+    input.version > 1
+      ? input.reference + '   ·   ' + t('revision', { n: input.version })
+      : input.reference,
+    {
+      x: MARGIN,
+      y: titleTop + 3,
+      width: CONTENT_WIDTH,
+      align: 'end',
+      rtl,
+      size: 9.5,
+      color: MUTED,
+    }
+  )
+  doc.y = titleTop + 24
   rule(doc, 0.7, RULE)
   doc.y += 16
 
   // --- Parties -------------------------------------------------------------
   const partiesTop = doc.y
   const columnWidth = (CONTENT_WIDTH - 30) / 3
+  const columnX = (index: number) => MARGIN + (columnWidth + 15) * index
 
   const partiesBottom = Math.max(
-    party(doc, 'TO', MARGIN, partiesTop, columnWidth, [
+    party(ctx, t('to'), columnX(0), partiesTop, columnWidth, [
       input.client.company,
       input.client.contact,
       [input.client.city, input.client.country].filter(Boolean).join(', '),
     ]),
-    party(doc, 'AGAINST RFQ', MARGIN + columnWidth + 15, partiesTop, columnWidth, [
+    party(ctx, t('againstRfq'), columnX(1), partiesTop, columnWidth, [
       input.rfqReference,
-      input.rfqSubmittedAt ? 'Received ' + formatDate(input.rfqSubmittedAt) : null,
+      input.rfqSubmittedAt ? t('received', { date: date(input.rfqSubmittedAt) }) : null,
     ]),
-    party(doc, 'ISSUED', MARGIN + (columnWidth + 15) * 2, partiesTop, columnWidth, [
-      formatDate(input.issuedAt),
-      input.validUntil ? 'Valid until ' + formatDate(input.validUntil) : 'Validity on request',
+    party(ctx, t('issued'), columnX(2), partiesTop, columnWidth, [
+      date(input.issuedAt),
+      input.validUntil ? t('validUntil', { date: date(input.validUntil) }) : t('validityOnRequest'),
     ])
   )
 
-  doc.x = MARGIN
   doc.y = partiesBottom + 18
 
   // --- Lines ---------------------------------------------------------------
-  tableHeader(doc)
+  tableHeader(ctx)
 
   for (const line of input.lines) {
     // A break mid-row would separate a price from the thing it prices.
     if (doc.y > 690) {
       doc.addPage()
-      tableHeader(doc)
+      tableHeader(ctx)
     }
-    tableRow(doc, line)
+    tableRow(ctx, line)
   }
 
   // --- Totals --------------------------------------------------------------
   doc.y += 8
   if (doc.y > 660) doc.addPage()
 
-  const totalsLeft = MARGIN + CONTENT_WIDTH - 240
+  const totalsX = MARGIN + CONTENT_WIDTH - 240
   const labelWidth = 150
   const valueWidth = 90
 
-  totalRow(doc, totalsLeft, labelWidth, valueWidth, 'Goods subtotal', input.goodsSubtotal)
+  totalRow(ctx, totalsX, labelWidth, valueWidth, t('goodsSubtotal'), input.goodsSubtotal)
   if (input.freightAmount > 0) {
-    totalRow(doc, totalsLeft, labelWidth, valueWidth, 'Freight', input.freightAmount)
+    totalRow(ctx, totalsX, labelWidth, valueWidth, t('freight'), input.freightAmount)
   }
   if (input.insuranceAmount > 0) {
-    totalRow(doc, totalsLeft, labelWidth, valueWidth, 'Insurance', input.insuranceAmount)
+    totalRow(ctx, totalsX, labelWidth, valueWidth, t('insurance'), input.insuranceAmount)
   }
   if (input.otherCharges > 0) {
     totalRow(
-      doc,
-      totalsLeft,
+      ctx,
+      totalsX,
       labelWidth,
       valueWidth,
-      input.otherChargesLabel || 'Other charges',
+      input.otherChargesLabel || t('otherCharges'),
       input.otherCharges
     )
   }
   // VAT prints even at zero: a buyer and an auditor both need to see that the
   // rate was considered and found to be nil, not that it was forgotten.
   totalRow(
-    doc,
-    totalsLeft,
+    ctx,
+    totalsX,
     labelWidth,
     valueWidth,
-    input.vatRate === 0 ? 'VAT — export, zero-rated (0%)' : 'VAT (' + input.vatRate + '%)',
+    input.vatRate === 0 ? t('vatZeroRated') : t('vatAtRate', { rate: input.vatRate }),
     input.vatAmount
   )
 
   doc.y += 3
+  const totalsLeft = place(totalsX, 240)
   doc
     .moveTo(totalsLeft, doc.y)
-    .lineTo(MARGIN + CONTENT_WIDTH, doc.y)
+    .lineTo(totalsLeft + 240, doc.y)
     .lineWidth(1.4)
     .strokeColor(INK)
     .stroke()
   doc.y += 6
 
   const grandTop = doc.y
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(11)
-    .fillColor(INK)
-    .text('Total · ' + input.currency, totalsLeft, grandTop, { width: labelWidth })
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(11)
-    .fillColor(INK)
-    .text(formatAmount(input.total), totalsLeft + labelWidth, grandTop, {
-      width: valueWidth,
-      align: 'right',
-    })
+  drawText(doc, t('total') + ' · ' + input.currency, {
+    x: place(totalsX, labelWidth),
+    y: grandTop,
+    width: labelWidth,
+    align: 'start',
+    rtl,
+    size: 11,
+    bold: true,
+    color: INK,
+  })
+  drawText(doc, money(input.total), {
+    x: place(totalsX + labelWidth, valueWidth),
+    y: grandTop,
+    width: valueWidth,
+    align: 'end',
+    rtl,
+    size: 11,
+    bold: true,
+    color: INK,
+  })
 
-  doc.x = MARGIN
   doc.y = grandTop + 32
 
   // --- Terms ---------------------------------------------------------------
@@ -333,64 +405,73 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
 
   const termsTop = doc.y
   const incoterm = input.incoterm
-    ? [input.incoterm, input.incotermPlace].filter(Boolean).join(' ') + ' (Incoterms 2020)'
-    : 'As agreed'
+    ? [input.incoterm, input.incotermPlace].filter(Boolean).join(' ') + ' ' + t('incotermsEdition')
+    : t('asAgreed')
 
   const termsBottom = Math.max(
-    party(doc, 'INCOTERM', MARGIN, termsTop, columnWidth, [incoterm]),
-    party(doc, 'PAYMENT', MARGIN + columnWidth + 15, termsTop, columnWidth, [
-      input.paymentTerms || 'As agreed',
+    party(ctx, t('incoterm'), columnX(0), termsTop, columnWidth, [incoterm]),
+    party(ctx, t('payment'), columnX(1), termsTop, columnWidth, [
+      input.paymentTerms || t('asAgreed'),
     ]),
-    party(doc, 'LEAD TIME', MARGIN + (columnWidth + 15) * 2, termsTop, columnWidth, [
+    party(ctx, t('leadTime'), columnX(2), termsTop, columnWidth, [
       input.leadTimeDays === null
-        ? 'On confirmation'
-        : input.leadTimeDays + ' days from confirmed order',
+        ? t('onConfirmation')
+        : t('leadTimeValue', { days: input.leadTimeDays }),
     ])
   )
 
-  doc.x = MARGIN
-  const originBottom = party(doc, 'ORIGIN', MARGIN, termsBottom + 16, columnWidth, [
-    'Kingdom of Saudi Arabia',
+  const originBottom = party(ctx, t('origin'), columnX(0), termsBottom + 16, columnWidth, [
+    t('originCountry'),
   ])
-  doc.x = MARGIN
   doc.y = originBottom + 18
 
   if (input.notes) {
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(7)
-      .fillColor(MUTED)
-      .text('NOTES', MARGIN, doc.y, { characterSpacing: 0.8 })
-    doc.y += 3
-    doc
-      .font('Helvetica')
-      .fontSize(9)
-      .fillColor(INK)
-      .text(printable(input.notes), MARGIN, doc.y, { width: CONTENT_WIDTH, lineGap: 1.5 })
+    const notesTop = doc.y
+    drawText(doc, t('notes'), {
+      x: place(MARGIN, CONTENT_WIDTH),
+      y: notesTop,
+      width: CONTENT_WIDTH,
+      align: 'start',
+      rtl,
+      size: 7,
+      bold: true,
+      color: MUTED,
+      characterSpacing: rtl ? 0 : 0.8,
+    })
+    drawText(doc, input.notes, {
+      x: place(MARGIN, CONTENT_WIDTH),
+      y: notesTop + 12,
+      width: CONTENT_WIDTH,
+      align: 'start',
+      rtl,
+      size: 9,
+      color: INK,
+      lineGap: 1.5,
+    })
   }
 
   // --- Footer, on every page ----------------------------------------------
   // Needs `bufferPages`, or switchToPage throws on a document whose earlier
   // pages have already been flushed.
+  const footer = [
+    GLEX_COMPANY.legalName,
+    t('crLabel') + ' ' + GLEX_COMPANY.crNumber,
+    t('vatLabel') + ' ' + GLEX_COMPANY.vatNumber,
+    input.reference,
+  ].join('   ·   ')
+
   const pages = doc.bufferedPageRange()
   for (let index = 0; index < pages.count; index += 1) {
     doc.switchToPage(pages.start + index)
-    doc
-      .font('Helvetica')
-      .fontSize(7.5)
-      .fillColor(MUTED)
-      .text(
-        GLEX_COMPANY.legalName +
-          '   ·   CR ' +
-          GLEX_COMPANY.crNumber +
-          '   ·   VAT ' +
-          GLEX_COMPANY.vatNumber +
-          '   ·   ' +
-          input.reference,
-        MARGIN,
-        795,
-        { width: CONTENT_WIDTH, align: 'center', lineBreak: false }
-      )
+    drawText(doc, footer, {
+      x: MARGIN,
+      y: 795,
+      width: CONTENT_WIDTH,
+      align: 'center',
+      rtl,
+      size: 7.5,
+      color: MUTED,
+    })
   }
 
   doc.end()
@@ -398,8 +479,6 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
 }
 
 // --- drawing helpers --------------------------------------------------------
-
-type Doc = InstanceType<typeof PDFDocument>
 
 function rule(doc: Doc, width: number, color: string): void {
   doc
@@ -418,36 +497,50 @@ function rule(doc: Doc, width: number, color: string): void {
  * so the caller advances past the TALLEST rather than past an assumed height.
  */
 function party(
-  doc: Doc,
+  ctx: Ctx,
   label: string,
   x: number,
   y: number,
   width: number,
   values: (string | null)[]
 ): number {
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7)
-    .fillColor(MUTED)
-    .text(label, x, y, { width, characterSpacing: 0.8 })
-  doc
-    .font('Helvetica')
-    .fontSize(9)
-    .fillColor(INK)
-    .text(printable(values.filter(Boolean).join('\n')) || '—', x, y + 12, { width, lineGap: 1.5 })
-  return doc.y
+  const { doc, rtl, place } = ctx
+  const physicalX = place(x, width)
+
+  drawText(doc, label, {
+    x: physicalX,
+    y,
+    width,
+    align: 'start',
+    rtl,
+    size: 7,
+    bold: true,
+    color: MUTED,
+    characterSpacing: rtl ? 0 : 0.8,
+  })
+
+  return drawText(doc, values.filter(Boolean).join('\n') || '—', {
+    x: physicalX,
+    y: y + 12,
+    width,
+    align: 'start',
+    rtl,
+    size: 9,
+    color: INK,
+    lineGap: 1.5,
+  })
 }
 
 function totalRow(
-  doc: Doc,
-  left: number,
+  ctx: Ctx,
+  x: number,
   labelWidth: number,
   valueWidth: number,
   label: string,
   amount: number
 ): void {
+  const { doc, rtl, place, money } = ctx
   const top = doc.y
-  doc.font('Helvetica').fontSize(9).fillColor(MUTED)
 
   /**
    * Measured, not assumed.
@@ -455,85 +548,115 @@ function totalRow(
    * A long charge label ("Documentation and certificate of origin") wraps to
    * two lines, and a fixed 14pt step then drew the next row straight through
    * it — the VAT line and the word "origin" came out as one unreadable smear
-   * of overlapping glyphs. Asking the document how tall the text actually is
-   * costs nothing and cannot be out by one case.
+   * of overlapping glyphs. Asking how tall the text actually is costs nothing
+   * and cannot be out by one case.
    */
-  const safeLabel = printable(label)
-  const labelHeight = doc.heightOfString(safeLabel, { width: labelWidth })
+  const style = { x: 0, y: 0, width: labelWidth, size: 9, color: MUTED } as const
+  const labelHeight = measureText(doc, label, style)
 
-  doc.text(safeLabel, left, top, { width: labelWidth })
-  doc
-    .font('Helvetica')
-    .fontSize(9)
-    .fillColor(INK)
-    .text(formatAmount(amount), left + labelWidth, top, { width: valueWidth, align: 'right' })
-  doc.x = MARGIN
+  drawText(doc, label, {
+    x: place(x, labelWidth),
+    y: top,
+    width: labelWidth,
+    align: 'start',
+    rtl,
+    size: 9,
+    color: MUTED,
+  })
+  drawText(doc, money(amount), {
+    x: place(x + labelWidth, valueWidth),
+    y: top,
+    width: valueWidth,
+    align: 'end',
+    rtl,
+    size: 9,
+    color: INK,
+  })
+
   doc.y = top + Math.max(14, labelHeight + 3)
 }
 
-function tableHeader(doc: Doc): void {
+function tableHeader(ctx: Ctx): void {
+  const { doc, rtl, t, place } = ctx
   const top = doc.y
-  const head = (text: string, x: number, width: number, align: 'left' | 'right') =>
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(7)
-      .fillColor(MUTED)
-      .text(text, x, top, { width, align, characterSpacing: 0.8 })
+
+  const head = (text: string, x: number, width: number, align: 'start' | 'end', offset = 0) =>
+    drawText(doc, text, {
+      x: place(x + offset, width - offset),
+      y: top,
+      width: width - offset,
+      align,
+      rtl,
+      size: 7,
+      bold: true,
+      color: MUTED,
+      characterSpacing: rtl ? 0 : 0.8,
+    })
 
   let x = MARGIN
-  head('DESCRIPTION', x, COL.description, 'left')
+  head(t('colDescription'), x, COL.description, 'start')
   x += COL.description
-  head('QTY', x, COL.quantity, 'right')
+  head(t('colQuantity'), x, COL.quantity, 'end')
   x += COL.quantity
-  head('UNIT', x + 8, COL.unit - 8, 'left')
+  head(t('colUnit'), x, COL.unit, 'start', 8)
   x += COL.unit
-  head('UNIT PRICE', x, COL.unitPrice, 'right')
+  head(t('colUnitPrice'), x, COL.unitPrice, 'end')
   x += COL.unitPrice
-  head('AMOUNT', x, COL.amount, 'right')
+  head(t('colAmount'), x, COL.amount, 'end')
 
-  doc.x = MARGIN
   doc.y = top + 12
   rule(doc, 0.7, RULE)
   doc.y += 8
 }
 
-function tableRow(doc: Doc, line: QuotationLineInput): void {
+function tableRow(ctx: Ctx, line: QuotationLineInput): void {
+  const { doc, rtl, place, money } = ctx
   const top = doc.y
   let x = MARGIN
 
-  doc
-    .font('Helvetica')
-    .fontSize(9.5)
-    .fillColor(INK)
-    .text(printable(line.description), x, top, { width: COL.description - 8 })
-  const afterDescription = doc.y
+  let descriptionBottom = drawText(doc, line.description, {
+    x: place(x, COL.description - 8),
+    y: top,
+    width: COL.description - 8,
+    align: 'start',
+    rtl,
+    size: 9.5,
+    color: INK,
+  })
 
   if (line.detail) {
-    doc
-      .font('Helvetica')
-      .fontSize(7.5)
-      .fillColor(MUTED)
-      .text(printable(line.detail), x, afterDescription + 1, { width: COL.description - 8 })
+    descriptionBottom = drawText(doc, line.detail, {
+      x: place(x, COL.description - 8),
+      y: descriptionBottom + 1,
+      width: COL.description - 8,
+      align: 'start',
+      rtl,
+      size: 7.5,
+      color: MUTED,
+    })
   }
-  const rowBottom = Math.max(doc.y, top + 13)
+  const rowBottom = Math.max(descriptionBottom, top + 13)
 
   x += COL.description
-  const cell = (text: string, width: number, align: 'left' | 'right', offset = 0) => {
-    doc
-      .font('Helvetica')
-      .fontSize(9.5)
-      .fillColor(INK)
-      .text(text, x + offset, top, { width: width - offset, align })
+  const cell = (text: string, width: number, align: 'start' | 'end', offset = 0) => {
+    drawText(doc, text, {
+      x: place(x + offset, width - offset),
+      y: top,
+      width: width - offset,
+      align,
+      rtl,
+      size: 9.5,
+      color: INK,
+    })
     x += width
   }
 
   // Quantities print without trailing zeros: "70", not "70.000".
-  cell(String(Number(line.quantity)), COL.quantity, 'right')
-  cell(printable(line.unit), COL.unit, 'left', 8)
-  cell(formatAmount(line.unitPrice), COL.unitPrice, 'right')
-  cell(formatAmount(line.lineTotal), COL.amount, 'right')
+  cell(String(Number(line.quantity)), COL.quantity, 'end')
+  cell(line.unit, COL.unit, 'start', 8)
+  cell(money(line.unitPrice), COL.unitPrice, 'end')
+  cell(money(line.lineTotal), COL.amount, 'end')
 
-  doc.x = MARGIN
   doc.y = rowBottom + 7
   rule(doc, 0.5, RULE)
   doc.y += 8

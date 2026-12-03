@@ -520,7 +520,9 @@
     "version": "المراجعة {n}",
     "issued": "صدر في",
     "noDocument": "لا يوجد مستند مرفق.",
-    "noQuotations": "لم يُصدر أي عرض بعد."
+    "noQuotations": "لم يُصدر أي عرض بعد.",
+    "documentLanguage": "لغة المستند",
+    "documentLanguageHint": "اللغة التي يُكتب بها ملف PDF المُرسل إلى العميل."
   },
   "tracking": {
     "title": "تتبّع الشحنات",
@@ -1274,5 +1276,42 @@
     "forbiddenBody": "لا يملك حسابك صلاحية عرض هذه الصفحة.",
     "rateLimited": "عدد الطلبات كبير جدًا. يُرجى الانتظار قليلاً ثم المحاولة مرة أخرى.",
     "uploadFailed": "تعذّر رفع الملف. يُرجى المحاولة مرة أخرى."
+  },
+  "quotationDocument": {
+    "title": "عرض سعر",
+    "revision": "المراجعة {n}",
+    "to": "إلى",
+    "againstRfq": "مقابل طلب عرض سعر",
+    "issued": "تاريخ الإصدار",
+    "received": "ورد في {date}",
+    "validUntil": "صالح حتى {date}",
+    "validityOnRequest": "مدة الصلاحية عند الطلب",
+    "colDescription": "الوصف",
+    "colQuantity": "الكمية",
+    "colUnit": "الوحدة",
+    "colUnitPrice": "سعر الوحدة",
+    "colAmount": "المبلغ",
+    "goodsSubtotal": "إجمالي قيمة البضاعة",
+    "freight": "أجور الشحن",
+    "insurance": "التأمين",
+    "otherCharges": "رسوم أخرى",
+    "vatZeroRated": "ضريبة القيمة المضافة — تصدير خاضع لنسبة الصفر (0%)",
+    "vatAtRate": "ضريبة القيمة المضافة ({rate}%)",
+    "total": "الإجمالي",
+    "incoterm": "شرط التسليم",
+    "payment": "الدفع",
+    "leadTime": "مدة التوريد",
+    "origin": "بلد المنشأ",
+    "notes": "ملاحظات",
+    "asAgreed": "حسب الاتفاق",
+    "onConfirmation": "عند تأكيد الطلب",
+    "leadTimeValue": "{days} يومًا من تاريخ تأكيد الطلب",
+    "incotermsEdition": "(إنكوترمز 2020)",
+    "originCountry": "المملكة العربية السعودية",
+    "addressLine1": "برج طريق الملك، مكتب 1003",
+    "addressLine2": "حي الشاطئ، ص.ب. 442",
+    "addressLine3": "جدة 21411، المملكة العربية السعودية",
+    "crLabel": "س.ت.",
+    "vatLabel": "الرقم الضريبي"
   }
 }

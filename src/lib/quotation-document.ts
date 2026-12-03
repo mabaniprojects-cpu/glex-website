@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { UnitOfMeasure } from '@prisma/client'
+import arMessages from '../../messages/ar.json'
+import deMessages from '../../messages/de.json'
 import englishMessages from '../../messages/en.json'
+import frMessages from '../../messages/fr.json'
+import zhMessages from '../../messages/zh-CN.json'
 import { db } from '@/lib/db'
-import { renderQuotationPdf } from '@/lib/quotation-pdf'
+import { isDocumentLanguage, renderQuotationPdf, type DocumentLanguage } from '@/lib/quotation-pdf'
 import { getStorageProvider } from '@/lib/storage'
 
 /**
@@ -25,7 +29,7 @@ export type GenerateResult =
 const STORAGE_PREFIX = 'quotations/generated'
 
 /**
- * Unit labels, read straight from the English catalogue.
+ * Unit labels, read straight from the catalogues.
  *
  * Not through `getTranslations`: that needs a request context, and outside one
  * next-intl resolves to its client build and throws "getTranslations is not
@@ -34,14 +38,22 @@ const STORAGE_PREFIX = 'quotations/generated'
  * buildable from a script or a background job too, and reading the catalogue
  * directly keeps the single source of truth without the request.
  *
- * English, because the document is English; see `quotation-pdf.ts`.
+ * The unit follows the document's language: a Ton on an Arabic offer is a طن,
+ * not an English word stranded in an Arabic column.
  */
-const UNIT_LABELS = englishMessages.units as Record<UnitOfMeasure, string>
+const UNIT_LABELS: Record<DocumentLanguage, Record<string, string>> = {
+  en: englishMessages.units,
+  ar: arMessages.units,
+  de: deMessages.units,
+  fr: frMessages.units,
+  'zh-CN': zhMessages.units,
+}
 
-function unitLabel(unit: UnitOfMeasure): string {
-  // Falls back to the enum name rather than printing nothing: a quotation with
-  // "70 TON" is ugly, and one with "70" beside no unit is a dispute.
-  return UNIT_LABELS[unit] ?? unit
+function unitLabel(unit: UnitOfMeasure, language: DocumentLanguage): string {
+  // Falls back to English and then to the enum name rather than printing
+  // nothing: a quotation with "70 TON" is ugly, and one with "70" beside no
+  // unit is a dispute.
+  return UNIT_LABELS[language][unit] ?? UNIT_LABELS.en[unit] ?? unit
 }
 
 export async function attachGeneratedQuotationPdf(
@@ -71,6 +83,7 @@ export async function attachGeneratedQuotationPdf(
       incotermPlace: true,
       paymentTerms: true,
       leadTimeDays: true,
+      documentLanguage: true,
       lines: { orderBy: { sortOrder: 'asc' } },
       rfq: {
         select: {
@@ -92,8 +105,11 @@ export async function attachGeneratedQuotationPdf(
     return { ok: false, error: 'not_priced' }
   }
 
+  const language = isDocumentLanguage(quotation.documentLanguage) ? quotation.documentLanguage : 'en'
+
   try {
     const pdf = await renderQuotationPdf({
+      language,
       reference: quotation.reference,
       version: quotation.version,
       issuedAt: quotation.sentAt ?? quotation.createdAt,
@@ -110,7 +126,7 @@ export async function attachGeneratedQuotationPdf(
       lines: quotation.lines.map((line) => ({
         description: line.description,
         quantity: Number(line.quantity),
-        unit: unitLabel(line.unit),
+        unit: unitLabel(line.unit, language),
         unitPrice: Number(line.unitPrice),
         lineTotal: Number(line.lineTotal),
       })),

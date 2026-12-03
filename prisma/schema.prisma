@@ -1230,6 +1230,11 @@ model Quotation {
   incotermPlace     String?
   paymentTerms      String?
   leadTimeDays      Int?
+  /// The language the document was issued in, as a site locale ("en", "ar").
+  /// A snapshot like the figures above: regenerating must reproduce the
+  /// document that was sent, not the language whoever presses the button
+  /// happens to prefer today. Null on offers issued before this existed.
+  documentLanguage  String?
   sentAt           DateTime?
   acceptedAt       DateTime?
   /// Set by the accountant once the order has been invoiced. Finance is read-
@@ -1298,6 +1303,10 @@ model RfqPricing {
   incotermPlace     String?
   paymentTerms      String?
   leadTimeDays      Int?
+  /// The language the offer will be written in when it is issued. Defaults to
+  /// English rather than the staff member's own interface language: the
+  /// document goes to the client, not to the person typing it.
+  documentLanguage  String    @default("en")
 
   updatedById String? @db.Uuid
 

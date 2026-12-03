@@ -53,6 +53,7 @@
     "@sentry/nextjs": "10.70.0",
     "ai": "^7.0.40",
     "bcryptjs": "^3.0.3",
+    "bidi-js": "^1.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
