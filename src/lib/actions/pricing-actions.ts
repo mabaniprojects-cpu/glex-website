@@ -7,6 +7,7 @@ import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
 import { DOCUMENT_LANGUAGES } from '@/lib/quotation-pdf'
+import { roundUnitPrice } from '@/lib/quotation-pricing'
 
 /**
  * Pricing an RFQ.
@@ -29,9 +30,23 @@ const optionalAmount = z
   .optional()
   .transform((value) => (value === '' || value === undefined ? null : value))
 
+/**
+ * A unit price as typed, rounded to the four places Decimal(16,4) keeps.
+ *
+ * Rounded here rather than left to Postgres so that what the form totalled is
+ * what the database stores: a fifth decimal would be rounded away on insert,
+ * and the offer would then disagree with the figures sales had just checked.
+ */
+const optionalUnitPrice = z
+  .union([z.literal(''), z.coerce.number().nonnegative().max(99_999_999_999.9999)])
+  .optional()
+  .transform((value) =>
+    value === '' || value === undefined ? null : roundUnitPrice(value)
+  )
+
 const lineSchema = z.object({
   itemId: z.string().uuid(),
-  unitPrice: optionalAmount,
+  unitPrice: optionalUnitPrice,
 })
 
 const pricingSchema = z.object({

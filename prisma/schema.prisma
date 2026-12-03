@@ -838,7 +838,12 @@ model ProductPrice {
    */
   supplierId String? @db.Uuid
 
-  amount   Decimal       @db.Decimal(14, 2)
+  /**
+   * Four decimal places, not two: cable, wire and additives are quoted per
+   * metre or per kilo to four, and a supplier sheet carrying 23.9449 must not
+   * be silently rounded on the way in.
+   */
+  amount   Decimal       @db.Decimal(16, 4)
   /**
    * ISO 4217. A String to match Quotation.currency and RFQWorkflowEntry.
    */
@@ -1115,7 +1120,11 @@ model RFQItem {
   /// The price sales is working on, per unit, in the RfqPricing currency. A
   /// DRAFT: it stays editable and is copied onto a QuotationLine when an offer
   /// is issued, so re-pricing a revision never rewrites what was already sent.
-  unitPrice     Decimal?      @db.Decimal(14, 2)
+  ///
+  /// Four decimal places. A price per metre or per kilo routinely needs them,
+  /// and rounding one to two before multiplying by the quantity moves the line
+  /// total by more than the rounding saves.
+  unitPrice     Decimal?      @db.Decimal(16, 4)
 
   rfq            RFQ             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
   product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -1268,7 +1277,10 @@ model QuotationLine {
   description String
   quantity    Decimal       @db.Decimal(14, 3)
   unit        UnitOfMeasure
-  unitPrice   Decimal       @db.Decimal(14, 2)
+  /// Four decimal places, matching RFQItem.unitPrice, so freezing a draft
+  /// onto an issued offer cannot change the figure on its way across. The
+  /// line total stays at two: that is what the client pays.
+  unitPrice   Decimal       @db.Decimal(16, 4)
   lineTotal   Decimal       @db.Decimal(14, 2)
   /// Customs commodity code (HS). Snapshotted at issue rather than read
   /// live from the product: an export document has to keep saying what it

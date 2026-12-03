@@ -13,7 +13,7 @@ import frMessages from '../../messages/fr.json'
 import zhMessages from '../../messages/zh-CN.json'
 import { GLEX_COMPANY } from '@/lib/company'
 import { drawText, measureText, registerDocumentFonts } from '@/lib/pdf-text'
-import { formatAmount } from '@/lib/quotation-pricing'
+import { formatAmount, formatUnitPrice } from '@/lib/quotation-pricing'
 
 /**
  * Renders a quotation as a PDF on GLEX letterhead, in any of the five
@@ -198,6 +198,8 @@ type Ctx = {
   language: DocumentLanguage
   t: (key: string, vars?: Record<string, string | number>) => string
   money: (amount: number) => string
+  /** A per-unit price, which carries up to four decimals rather than two. */
+  unitMoney: (amount: number) => string
   date: (value: Date) => string
   /** Logical x and width in, physical x out. */
   place: (x: number, width: number) => number
@@ -220,6 +222,7 @@ function makeContext(doc: Doc, language: DocumentLanguage): Ctx {
       )
     },
     money: (amount) => formatAmount(amount, language),
+    unitMoney: (amount) => formatUnitPrice(amount, language),
     date: (value) =>
       new Intl.DateTimeFormat(DATE_LOCALE[language], {
         day: 'numeric',
@@ -882,7 +885,7 @@ function tableHeader(ctx: Ctx): void {
 }
 
 function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
-  const { doc, rtl, place, money, t } = ctx
+  const { doc, rtl, place, money, unitMoney, t } = ctx
   const top = doc.y
   let x = MARGIN
 
@@ -947,7 +950,7 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
   // Quantities print without trailing zeros: "70", not "70.000".
   cell(String(Number(line.quantity)), COL.quantity, 'end')
   cell(line.unit, COL.unit, 'start', 8)
-  cell(money(line.unitPrice), COL.unitPrice, 'end')
+  cell(unitMoney(line.unitPrice), COL.unitPrice, 'end')
   cell(money(line.lineTotal), COL.amount, 'end')
 
   doc.y = rowBottom + 7

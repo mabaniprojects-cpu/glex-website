@@ -219,7 +219,7 @@ export function RfqPricingPanel({
                       onChange={(event) =>
                         setPrices((current) => ({ ...current, [item.id]: event.target.value }))
                       }
-                      className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-28 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
+                      className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-32 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
                     />
                   </td>
                   <td className="py-3 text-end font-medium tabular-nums">

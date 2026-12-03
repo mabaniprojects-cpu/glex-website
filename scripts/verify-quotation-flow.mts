@@ -54,7 +54,10 @@ console.log('RFQ ' + reference + ' has ' + rfq.items.length + ' lines')
 
 // --- 1. Save a priced draft, as the pricing action does --------------------
 
-const UNIT_PRICES = [42.5, 650]
+// One price per metre to four decimal places and one in whole units: the
+// four-decimal one is the case Decimal(16,4) exists for, and a run that only
+// used round figures would pass whatever the column's scale was.
+const UNIT_PRICES = [23.9449, 650]
 
 for (const [index, item] of rfq.items.entries()) {
   await db.rFQItem.update({
@@ -177,6 +180,18 @@ const stored = await db.quotation.findUniqueOrThrow({
 
 if (stored.lines.length !== priced.items.length) fail('line count mismatch')
 else pass('lines persisted: ' + stored.lines.map((l) => l.description).join(', '))
+
+// The reason for the (16,4) migration: a price per metre has to come back out
+// of the database the way it went in, not rounded to the nearest halala.
+for (const [index, line] of stored.lines.entries()) {
+  const written = UNIT_PRICES[index % UNIT_PRICES.length]!
+  const readBack = Number(line.unitPrice)
+  if (readBack !== written) {
+    fail('unit price ' + written + ' came back as ' + readBack + ' (lost decimals?)')
+  } else {
+    pass('unit price ' + written + ' survived the round trip')
+  }
+}
 
 const lineSum = stored.lines.reduce((total, line) => total + Number(line.lineTotal), 0)
 if (Math.abs(lineSum - Number(stored.goodsSubtotal)) > 0.005) {

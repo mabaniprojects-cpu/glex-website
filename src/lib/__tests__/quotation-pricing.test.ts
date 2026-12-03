@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { computeTotals, formatAmount, parseAmount } from '@/lib/quotation-pricing'
+import {
+  computeTotals,
+  formatAmount,
+  formatUnitPrice,
+  parseAmount,
+  roundUnitPrice,
+} from '@/lib/quotation-pricing'
 
 const NO_CHARGES = {
   freightAmount: null,
@@ -142,5 +148,81 @@ describe('formatAmount across the document languages', () => {
     // An Arabic commercial invoice in Saudi Arabia uses Western digits; the
     // Arabic-Indic set would be wrong on an export document.
     expect(formatAmount(45500.5, 'ar')).toBe('45,500.50')
+  })
+})
+
+describe('four-decimal unit prices', () => {
+  it('prices a cable order per metre without losing the third and fourth place', () => {
+    // The case this precision exists for. At two decimals the price stored is
+    // 23.94, and 2,000 m of it comes to 47,880.00 -- SAR 9.80 short of what
+    // the mill charges, on one line of what is usually a dozen.
+    const totals = computeTotals([{ quantity: 2000, unitPrice: 23.9449 }], NO_CHARGES)
+
+    expect(totals.lineTotals[0]).toBe(47889.8)
+    expect(totals.goodsSubtotal).toBe(47889.8)
+  })
+
+  it('keeps the fourth decimal and rounds away the fifth', () => {
+    // Postgres rounds the fifth place off on insert. The form has to do the
+    // same, or the total checked before saving is not the total stored.
+    expect(roundUnitPrice(23.94494)).toBe(23.9449)
+    expect(roundUnitPrice(23.94495)).toBe(23.945)
+    expect(roundUnitPrice(650)).toBe(650)
+  })
+
+  it('totals a line from the rounded price, not the typed one', () => {
+    // 23.94495 is stored as 23.945, so the line must total 47,890.00 and not
+    // the 47,889.90 the untruncated figure would give.
+    const totals = computeTotals([{ quantity: 2000, unitPrice: 23.94495 }], NO_CHARGES)
+    expect(totals.lineTotals[0]).toBe(47890)
+  })
+
+  it('stays exact where a double product would already have drifted', () => {
+    // Far beyond any real order, and that is the point: thousandths times
+    // ten-thousandths leaves the range where a double multiply is exact, so
+    // the arithmetic runs in BigInt. Taken as a double this line comes out a
+    // cent high.
+    const totals = computeTotals(
+      [{ quantity: 33_942_035.173, unitPrice: 5271.3381 }],
+      NO_CHARGES
+    )
+
+    expect(totals.lineTotals[0]).toBe(178_919_943_198.97)
+  })
+
+  it('still rounds each line half away from zero', () => {
+    // 0.00005 sits exactly on the fourth-place boundary and must go up.
+    expect(roundUnitPrice(0.00005)).toBe(0.0001)
+    const totals = computeTotals([{ quantity: 1, unitPrice: 0.0001 }], NO_CHARGES)
+    // A hundredth of a cent, rounded to the cent the client is billed.
+    expect(totals.lineTotals[0]).toBe(0)
+  })
+})
+
+describe('formatUnitPrice', () => {
+  it('shows two decimals for a round price and four when they are there', () => {
+    expect(formatUnitPrice(650)).toBe('650.00')
+    expect(formatUnitPrice(12.5)).toBe('12.50')
+    expect(formatUnitPrice(23.9449)).toBe('23.9449')
+    expect(formatUnitPrice(23.945)).toBe('23.945')
+  })
+
+  it('groups thousands the way the document language does', () => {
+    expect(formatUnitPrice(1234.5678, 'en')).toBe('1,234.5678')
+    expect(formatUnitPrice(1234.5678, 'de')).toBe('1.234,5678')
+  })
+
+  it('uses a separator the PDF fonts can print', () => {
+    // Same reason as formatAmount: French would otherwise group with U+202F,
+    // which WinAnsi cannot encode.
+    expect(formatUnitPrice(1234.5678, 'fr')).not.toContain(String.fromCharCode(0x202f))
+    expect(formatUnitPrice(1234.5678, 'fr')).toContain(String.fromCharCode(0x00a0))
+  })
+
+  it('keeps a total at two decimals even when a unit price has four', () => {
+    // The pair a reader sees side by side on the document: four places in the
+    // unit price column, two in the amount column.
+    expect(formatUnitPrice(23.9449)).toBe('23.9449')
+    expect(formatAmount(47889.8)).toBe('47,889.80')
   })
 })

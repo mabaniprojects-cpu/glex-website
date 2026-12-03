@@ -10,7 +10,9 @@
  *
  * One line is deliberately Arabic and one Chinese whatever the document's own
  * language is, because a client writes their RFQ in their own words and the
- * renderer has to cope with a script the document was not expecting.
+ * renderer has to cope with a script the document was not expecting. One more
+ * is priced per metre to four decimal places, which is how cable is sold and
+ * the reason the unit price column carries more places than the amount.
  *
  * The figures are invented. They are not GLEX pricing.
  */
@@ -27,15 +29,17 @@ if (!outputDir) {
 }
 
 const UNIT_LABELS: Record<string, Record<string, string>> = {
-  en: { ton: 'Ton', m2: 'Square meter', piece: 'Piece' },
-  ar: { ton: 'طن', m2: 'متر مربّع', piece: 'قطعة' },
-  de: { ton: 'Tonne', m2: 'Quadratmeter', piece: 'Stück' },
-  fr: { ton: 'Tonne', m2: 'Mètre carré', piece: 'Pièce' },
-  'zh-CN': { ton: '吨', m2: '平方米', piece: '件' },
+  en: { ton: 'Ton', m2: 'Square meter', piece: 'Piece', metre: 'Metre' },
+  ar: { ton: 'طن', m2: 'متر مربّع', piece: 'قطعة', metre: 'متر' },
+  de: { ton: 'Tonne', m2: 'Quadratmeter', piece: 'Stück', metre: 'Meter' },
+  fr: { ton: 'Tonne', m2: 'Mètre carré', piece: 'Pièce', metre: 'Mètre' },
+  'zh-CN': { ton: '吨', m2: '平方米', piece: '件', metre: '米' },
 }
 
-const quantities = [70, 500, 24]
-const prices = [650, 42.5, 118.75]
+const quantities = [70, 500, 24, 2000]
+// The fourth price is per metre and carries four decimals, as a mill quotes
+// cable. The amount column still rounds to two: 2,000 x 23.9449 = 47,889.80.
+const prices = [650, 42.5, 118.75, 23.9449]
 
 const totals = computeTotals(
   quantities.map((quantity, index) => ({ quantity, unitPrice: prices[index]! })),
@@ -98,6 +102,16 @@ for (const language of DOCUMENT_LANGUAGES) {
         unit: units.piece!,
         unitPrice: prices[2]!,
         lineTotal: totals.lineTotals[2]!,
+      },
+      {
+        description: 'Copper Power Cable 4 x 25 mm², XLPE/PVC 0.6/1 kV',
+        itemCode: 'GLEX-CBL-0425',
+        commodityCode: '8544.49',
+        detail: 'Bahra Cables, KSA — IEC 60502-1',
+        quantity: quantities[3]!,
+        unit: units.metre!,
+        unitPrice: prices[3]!,
+        lineTotal: totals.lineTotals[3]!,
       },
     ],
     goodsSubtotal: totals.goodsSubtotal,

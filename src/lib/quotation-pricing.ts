@@ -7,8 +7,14 @@
  * integer minor units ("cents"), because 0.1 + 0.2 is not 0.3 and a commercial
  * offer is not the place to discover that.
  *
- * Amounts are bounded by Decimal(14,2) in the database — far inside the range
- * where integer cents are exact in JavaScript.
+ * Amounts are bounded by Decimal(14,2) in the database, and unit prices by
+ * Decimal(16,4). Cable, wire and additives are priced per metre or per kilo to
+ * four places: rounding 23.9449 to 23.94 before multiplying by a 2,000 m line
+ * loses more than the rounding saves, and the client's own calculator would
+ * not agree with the offer. So a quantity is held in thousandths, a unit price
+ * in ten-thousandths, and the product is taken in BigInt before being rounded
+ * once, to cents — BigInt because thousandths times ten-thousandths leaves the
+ * range where a double is exact, and a quotation is not the place to find out.
  */
 
 /** A quantity/price pair. `unitPrice` is null while a line is still unpriced. */
@@ -56,18 +62,56 @@ function fromCents(cents: number): number {
   return cents / 100
 }
 
+/** How many decimal places a unit price carries. Matches Decimal(16,4). */
+export const UNIT_PRICE_DECIMALS = 4
+
 /**
- * Multiplies a quantity (up to 3 decimal places) by a unit price and rounds the
- * result to the currency's 2 places. Rounding happens per line, not once at the
- * end, because that is what the client can check with a calculator.
+ * Rounds a unit price to its four stored places and returns ten-thousandths.
+ *
+ * Rounding here rather than leaving it to the database means the total shown
+ * while typing is the total read back after saving: Postgres rounds a fifth
+ * decimal away on insert, and a form that did not would disagree with itself
+ * on reload.
+ */
+export function toTenThousandths(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  const scaled = value * 10_000
+  return scaled < 0 ? -Math.round(-scaled) : Math.round(scaled)
+}
+
+/** A unit price as the database will keep it, to four places. */
+export function roundUnitPrice(value: number): number {
+  return toTenThousandths(value) / 10_000
+}
+
+/**
+ * Written as BigInt() calls rather than 0n literals: the project compiles at
+ * an ES2017 target, where the literal form is a type error. Raising the target
+ * for one multiplication would change how every other file is checked.
+ */
+const ZERO = BigInt(0)
+const TWO = BigInt(2)
+/** Thousandths times ten-thousandths are ten-millionths; cents are hundredths. */
+const TEN_MILLIONTHS_PER_CENT = BigInt(100_000)
+
+/** Divides, rounding half away from zero, so the two signs stay symmetrical. */
+function divideRound(numerator: bigint, denominator: bigint): bigint {
+  const negative = numerator < ZERO
+  const absolute = negative ? -numerator : numerator
+  const quotient = (absolute + denominator / TWO) / denominator
+  return negative ? -quotient : quotient
+}
+
+/**
+ * Multiplies a quantity (3 decimal places) by a unit price (4) and rounds the
+ * result to the currency's 2. Rounding happens per line, not once at the end,
+ * because that is what the client can check with a calculator.
  */
 function lineTotalCents(quantity: number, unitPrice: number): number {
   if (!Number.isFinite(quantity) || !Number.isFinite(unitPrice)) return 0
-  // Quantity in thousandths times price in cents gives 100,000ths of a unit.
-  const thousandths = Math.round(quantity * 1000)
-  const priceCents = toCents(unitPrice)
-  const product = thousandths * priceCents
-  return product < 0 ? -Math.round(-product / 1000) : Math.round(product / 1000)
+  const thousandths = BigInt(Math.round(quantity * 1000))
+  const tenThousandths = BigInt(toTenThousandths(unitPrice))
+  return Number(divideRound(thousandths * tenThousandths, TEN_MILLIONTHS_PER_CENT))
 }
 
 export function computeTotals(lines: PricingLine[], charges: PricingCharges): PricingTotals {
@@ -112,6 +156,17 @@ export function computeTotals(lines: PricingLine[], charges: PricingCharges): Pr
 }
 
 /**
+ * French groups thousands with a NARROW no-break space (U+202F), which the
+ * standard PDF fonts cannot encode — "45 500,50" printed as "45?500,50" on a
+ * French offer. The ordinary no-break space is in WinAnsi, looks the same to a
+ * reader, and still never breaks across a line, so the separator is normalised
+ * here rather than left to surprise whichever renderer meets it.
+ */
+function normaliseSeparators(formatted: string): string {
+  return formatted.replace(/[  ]/g, ' ')
+}
+
+/**
  * A money amount with grouping and exactly two decimals.
  *
  * The currency CODE is printed beside the figure elsewhere rather than as a
@@ -119,19 +174,29 @@ export function computeTotals(lines: PricingLine[], charges: PricingCharges): Pr
  * recognise, and an export offer should be unambiguous about its currency.
  */
 export function formatAmount(amount: number, locale = 'en'): string {
-  const formatted = new Intl.NumberFormat(locale === 'ar' ? 'en' : locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+  return normaliseSeparators(
+    new Intl.NumberFormat(locale === 'ar' ? 'en' : locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount)
+  )
+}
 
-  /**
-   * French groups thousands with a NARROW no-break space (U+202F), which the
-   * standard PDF fonts cannot encode — "45 500,50" printed as "45?500,50" on
-   * a French offer. The ordinary no-break space is in WinAnsi, looks the same
-   * to a reader, and still never breaks across a line, so the separator is
-   * normalised here rather than left to surprise whichever renderer meets it.
-   */
-  return formatted.replace(/[  ]/g, ' ')
+/**
+ * A unit price: two decimals at least, four at most.
+ *
+ * Trailing zeros past the second place are dropped, so a price set in whole
+ * riyals still reads "650.00" while one set per metre reads "23.9449". Printing
+ * four places on every line would claim a precision most of the catalogue does
+ * not have, and printing two would hide the precision that matters.
+ */
+export function formatUnitPrice(amount: number, locale = 'en'): string {
+  return normaliseSeparators(
+    new Intl.NumberFormat(locale === 'ar' ? 'en' : locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: UNIT_PRICE_DECIMALS,
+    }).format(amount)
+  )
 }
 
 /** Parses a typed amount, tolerating thousands separators and blanks. */
