@@ -75,6 +75,8 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           specification: true,
           unitPrice: true,
           sortOrder: true,
+          // Read so the codes can be FROZEN onto the quotation line below.
+          product: { select: { hsCode: true, glexCode: true } },
         },
       },
       pricing: true,
@@ -187,6 +189,8 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
                     unit: item.unit,
                     unitPrice: item.unitPrice!,
                     lineTotal: totals.lineTotals[index]!,
+                    commodityCode: item.product?.hsCode ?? null,
+                    itemCode: item.product?.glexCode ?? null,
                     sortOrder: item.sortOrder,
                   })),
                 },

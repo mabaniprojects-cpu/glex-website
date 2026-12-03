@@ -1,5 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { toCardinal as arCardinal } from 'n2words/ar'
+import { toCardinal as deCardinal } from 'n2words/de'
+import { toCardinal as enCardinal } from 'n2words/en-GB'
+import { toCardinal as frCardinal } from 'n2words/fr'
+import { toCardinal as zhCardinal } from 'n2words/zh-Hans-CN'
 import PDFDocument from 'pdfkit'
 import arMessages from '../../messages/ar.json'
 import deMessages from '../../messages/de.json'
@@ -13,6 +18,24 @@ import { formatAmount } from '@/lib/quotation-pricing'
 /**
  * Renders a quotation as a PDF on GLEX letterhead, in any of the five
  * languages the site speaks.
+ *
+ * The layout follows the UN Layout Key for Trade Documents (UNECE
+ * Recommendation 1; the field list is the one the Layout Key defines for the
+ * 380 commercial invoice form) as closely as a quotation sensibly can. That
+ * is what gives the document the boxes a freight forwarder, a bank or a
+ * customs broker expects to find: identified seller and buyer, a document
+ * number and date, the reference it answers, country of origin and of
+ * destination, the currency stated once and plainly, a commodity code per
+ * line, totals, the amount repeated in words, and a place and date of issue
+ * beside a signature area. Pages are numbered "n of total" and every
+ * continuation page repeats the document identification, which the Layout
+ * Key asks for and which matters the moment a two-page offer is printed and
+ * the staples come out.
+ *
+ * Boxes the Layout Key defines that this document does NOT carry, because
+ * GLEX does not yet record the data: marks and numbers, number and kind of
+ * packages, gross and net weight, cube, port of loading and port of
+ * discharge. The Incoterm and its named place stand in for delivery terms.
  *
  * The language is chosen per quotation and frozen onto it when the offer is
  * issued, so regenerating reproduces the document that was sent rather than
@@ -46,7 +69,10 @@ export function isDocumentLanguage(value: unknown): value is DocumentLanguage {
  * "getTranslations is not supported in Client Components". Importing the JSON
  * keeps one source of truth without needing a request context.
  */
-const CATALOGUES: Record<DocumentLanguage, { quotationDocument: Record<string, string>; units: Record<string, string> }> = {
+const CATALOGUES: Record<
+  DocumentLanguage,
+  { quotationDocument: Record<string, string>; units: Record<string, string> }
+> = {
   en: enMessages,
   ar: arMessages,
   de: deMessages,
@@ -54,7 +80,7 @@ const CATALOGUES: Record<DocumentLanguage, { quotationDocument: Record<string, s
   'zh-CN': zhMessages,
 }
 
-/** English date conventions, but day-first as GLEX has always written them. */
+/** English dates are day-first, as GLEX has always written them. */
 const DATE_LOCALE: Record<DocumentLanguage, string> = {
   en: 'en-GB',
   ar: 'ar',
@@ -63,10 +89,29 @@ const DATE_LOCALE: Record<DocumentLanguage, string> = {
   'zh-CN': 'zh-CN',
 }
 
+/**
+ * Spelling out the total, for the "amount in words" box.
+ *
+ * English uses the en-GB cardinals — "seventy-seven thousand AND ninety" —
+ * to match the day-first dates the document already prints, and because that
+ * is the usual register of international commercial English.
+ */
+const CARDINAL: Record<DocumentLanguage, (value: number) => string> = {
+  en: (value) => enCardinal(value),
+  ar: (value) => arCardinal(value),
+  de: (value) => deCardinal(value),
+  fr: (value) => frCardinal(value),
+  'zh-CN': (value) => zhCardinal(value),
+}
+
 export type QuotationLineInput = {
   description: string
   /** A second line under the description — specification, brand, origin. */
   detail?: string | null
+  /** GLEX catalogue code, printed so the client can quote it back. */
+  itemCode?: string | null
+  /** Customs commodity code (HS), which an export document is expected to carry. */
+  commodityCode?: string | null
   quantity: number
   /** A human unit label ("Ton"), already resolved from the enum. */
   unit: string
@@ -87,9 +132,14 @@ export type QuotationDocumentInput = {
   client: {
     company: string | null
     contact: string | null
+    address: string | null
     city: string | null
-    country: string
+    country: string | null
+    crNumber?: string | null
+    vatNumber?: string | null
   }
+  /** Country of destination, which is the shipment's, not the buyer's address. */
+  destination: { city: string | null; country: string }
   lines: QuotationLineInput[]
   goodsSubtotal: number
   freightAmount: number
@@ -109,18 +159,24 @@ export type QuotationDocumentInput = {
 const INK = '#0F2B22'
 const MUTED = '#6C7C73'
 const RULE = '#D9E0D3'
+const BAND = '#F2F5EF'
 
 const MARGIN = 50
 const PAGE_WIDTH = 595.28
+const PAGE_HEIGHT = 841.89
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2
+const FOOTER_Y = 795
+/** Nothing may be drawn below this without taking a new page first. */
+const CONTENT_BOTTOM = 742
 
 /** Column widths, in logical order. Sums to 495.28. */
 const COL = {
-  description: 200.28,
-  quantity: 52,
+  item: 18,
+  description: 190.28,
+  quantity: 50,
   // Wide enough for "Square meter" and "Cubic meter" on one line. At 65 the
   // longest unit label wrapped, putting "meter" on a line of its own.
-  unit: 78,
+  unit: 72,
   unitPrice: 80,
   amount: 85,
 }
@@ -176,6 +232,42 @@ function makeContext(doc: Doc, language: DocumentLanguage): Ctx {
 }
 
 /**
+ * The total, spelled out.
+ *
+ * A figure can be altered with a pen; the same figure in words cannot be,
+ * which is why commercial documents have carried both for as long as they
+ * have existed. Only the major unit is spelled out, with the minor as a
+ * fraction of 100 — that avoids naming the subunit of every currency GLEX
+ * quotes in, in every language it writes in, which is a lot of ways to be
+ * subtly wrong on a document about money.
+ */
+function amountInWords(ctx: Ctx, total: number, currency: string): string {
+  const cents = Math.round(total * 100)
+  const whole = Math.floor(cents / 100)
+  const fraction = cents % 100
+
+  let words: string
+  try {
+    words = CARDINAL[ctx.language](whole)
+  } catch (error) {
+    console.error('[quotation-pdf] Could not spell out', whole, error)
+    return ''
+  }
+
+  // Sentence case: the cardinals come back lowercase, and a box of lowercase
+  // under a heading reads like an accident.
+  const cased = words.charAt(0).toUpperCase() + words.slice(1)
+
+  return fraction === 0
+    ? ctx.t('amountInWordsWhole', { currency, words: cased })
+    : ctx.t('amountInWordsFraction', {
+        currency,
+        words: cased,
+        fraction: String(fraction).padStart(2, '0'),
+      })
+}
+
+/**
  * The letterhead mark.
  *
  * Returns null rather than throwing when the file is missing: a quotation
@@ -222,7 +314,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   const headerTop = doc.y
 
   if (logo) {
-    doc.image(logo, place(MARGIN, 170), headerTop, { width: 170 })
+    doc.image(logo, place(MARGIN, 165), headerTop, { width: 165 })
   } else {
     drawText(doc, GLEX_COMPANY.brandName, {
       x: place(MARGIN, 300),
@@ -236,7 +328,22 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     })
   }
 
+  // The seller box of the Layout Key. Labelled, because an unlabelled address
+  // beside a logo is branding; the document needs it to be a party.
+  drawText(doc, t('seller'), {
+    x: place(MARGIN + CONTENT_WIDTH - 230, 230),
+    y: headerTop,
+    width: 230,
+    align: 'end',
+    rtl,
+    size: 6.5,
+    bold: true,
+    color: MUTED,
+    characterSpacing: rtl ? 0 : 0.8,
+  })
+
   const issuerLines = [
+    GLEX_COMPANY.legalName,
     t('addressLine1'),
     t('addressLine2'),
     t('addressLine3'),
@@ -246,18 +353,18 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
 
   const issuerBottom = drawText(doc, issuerLines, {
     x: place(MARGIN + CONTENT_WIDTH - 230, 230),
-    y: headerTop + 2,
+    y: headerTop + 11,
     width: 230,
     align: 'end',
     rtl,
     size: 8,
     color: MUTED,
-    lineGap: 1.5,
+    lineGap: 1.2,
   })
 
   // The letterhead is two independent blocks, so the cursor goes below
   // whichever of them ran longer.
-  doc.y = Math.max(issuerBottom, headerTop + (logo ? 78 : 70))
+  doc.y = Math.max(issuerBottom, headerTop + (logo ? 76 : 70)) + 6
 
   // --- Title ---------------------------------------------------------------
   rule(doc, 1.6, INK)
@@ -282,7 +389,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
       : input.reference,
     {
       x: MARGIN,
-      y: titleTop + 3,
+      y: titleTop + 4,
       width: CONTENT_WIDTH,
       align: 'end',
       rtl,
@@ -292,46 +399,58 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   )
   doc.y = titleTop + 24
   rule(doc, 0.7, RULE)
-  doc.y += 16
+  doc.y += 14
 
-  // --- Parties -------------------------------------------------------------
-  const partiesTop = doc.y
+  // --- Parties and consignment --------------------------------------------
   const columnWidth = (CONTENT_WIDTH - 30) / 3
   const columnX = (index: number) => MARGIN + (columnWidth + 15) * index
 
-  const partiesBottom = Math.max(
-    party(ctx, t('to'), columnX(0), partiesTop, columnWidth, [
+  const firstRowTop = doc.y
+  const firstRowBottom = Math.max(
+    party(ctx, t('buyer'), columnX(0), firstRowTop, columnWidth, [
       input.client.company,
       input.client.contact,
+      input.client.address,
       [input.client.city, input.client.country].filter(Boolean).join(', '),
+      input.client.crNumber ? t('crLabel') + ' ' + input.client.crNumber : null,
+      input.client.vatNumber ? t('vatLabel') + ' ' + input.client.vatNumber : null,
     ]),
-    party(ctx, t('againstRfq'), columnX(1), partiesTop, columnWidth, [
+    party(ctx, t('againstRfq'), columnX(1), firstRowTop, columnWidth, [
       input.rfqReference,
       input.rfqSubmittedAt ? t('received', { date: date(input.rfqSubmittedAt) }) : null,
     ]),
-    party(ctx, t('issued'), columnX(2), partiesTop, columnWidth, [
+    party(ctx, t('issued'), columnX(2), firstRowTop, columnWidth, [
       date(input.issuedAt),
       input.validUntil ? t('validUntil', { date: date(input.validUntil) }) : t('validityOnRequest'),
     ])
   )
 
-  doc.y = partiesBottom + 18
+  const secondRowTop = firstRowBottom + 12
+  const secondRowBottom = Math.max(
+    party(ctx, t('origin'), columnX(0), secondRowTop, columnWidth, [t('originCountry')]),
+    party(ctx, t('destination'), columnX(1), secondRowTop, columnWidth, [
+      [input.destination.city, input.destination.country].filter(Boolean).join(', '),
+    ]),
+    party(ctx, t('currencyLabel'), columnX(2), secondRowTop, columnWidth, [input.currency])
+  )
+
+  doc.y = secondRowBottom + 16
 
   // --- Lines ---------------------------------------------------------------
   tableHeader(ctx)
 
-  for (const line of input.lines) {
+  for (const [index, line] of input.lines.entries()) {
     // A break mid-row would separate a price from the thing it prices.
-    if (doc.y > 690) {
-      doc.addPage()
+    if (doc.y > CONTENT_BOTTOM - 40) {
+      continuationPage(ctx, input)
       tableHeader(ctx)
     }
-    tableRow(ctx, line)
+    tableRow(ctx, line, index + 1)
   }
 
   // --- Totals --------------------------------------------------------------
-  doc.y += 8
-  if (doc.y > 660) doc.addPage()
+  doc.y += 6
+  if (doc.y > CONTENT_BOTTOM - 110) continuationPage(ctx, input)
 
   const totalsX = MARGIN + CONTENT_WIDTH - 240
   const labelWidth = 150
@@ -365,21 +484,17 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     input.vatAmount
   )
 
-  doc.y += 3
-  const totalsLeft = place(totalsX, 240)
-  doc
-    .moveTo(totalsLeft, doc.y)
-    .lineTo(totalsLeft + 240, doc.y)
-    .lineWidth(1.4)
-    .strokeColor(INK)
-    .stroke()
-  doc.y += 6
-
+  // The grand total sits in a tinted bar rather than under a rule: it is the
+  // one number most readers look for, and it should be findable at arm's
+  // length.
+  doc.y += 4
   const grandTop = doc.y
-  drawText(doc, t('total') + ' · ' + input.currency, {
-    x: place(totalsX, labelWidth),
-    y: grandTop,
-    width: labelWidth,
+  doc.rect(place(totalsX, 240), grandTop, 240, 22).fill(BAND)
+
+  drawText(doc, t('total') + '  ' + input.currency, {
+    x: place(totalsX + 8, labelWidth - 8),
+    y: grandTop + 6,
+    width: labelWidth - 8,
     align: 'start',
     rtl,
     size: 11,
@@ -387,9 +502,9 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     color: INK,
   })
   drawText(doc, money(input.total), {
-    x: place(totalsX + labelWidth, valueWidth),
-    y: grandTop,
-    width: valueWidth,
+    x: place(totalsX + labelWidth, valueWidth - 8),
+    y: grandTop + 6,
+    width: valueWidth - 8,
     align: 'end',
     rtl,
     size: 11,
@@ -399,61 +514,92 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
 
   doc.y = grandTop + 32
 
+  // --- Amount in words -----------------------------------------------------
+  const words = amountInWords(ctx, input.total, input.currency)
+  if (words) {
+    doc.y = labelled(ctx, t('amountInWords'), words, MARGIN, doc.y, CONTENT_WIDTH) + 14
+  }
+
   // --- Terms ---------------------------------------------------------------
+  if (doc.y > CONTENT_BOTTOM - 70) continuationPage(ctx, input)
+
   rule(doc, 0.7, RULE)
-  doc.y += 14
+  doc.y += 12
 
   const termsTop = doc.y
   const incoterm = input.incoterm
     ? [input.incoterm, input.incotermPlace].filter(Boolean).join(' ') + ' ' + t('incotermsEdition')
     : t('asAgreed')
 
-  const termsBottom = Math.max(
-    party(ctx, t('incoterm'), columnX(0), termsTop, columnWidth, [incoterm]),
-    party(ctx, t('payment'), columnX(1), termsTop, columnWidth, [
-      input.paymentTerms || t('asAgreed'),
-    ]),
-    party(ctx, t('leadTime'), columnX(2), termsTop, columnWidth, [
-      input.leadTimeDays === null
-        ? t('onConfirmation')
-        : t('leadTimeValue', { days: input.leadTimeDays }),
-    ])
-  )
-
-  const originBottom = party(ctx, t('origin'), columnX(0), termsBottom + 16, columnWidth, [
-    t('originCountry'),
-  ])
-  doc.y = originBottom + 18
+  doc.y =
+    Math.max(
+      party(ctx, t('incoterm'), columnX(0), termsTop, columnWidth, [incoterm]),
+      party(ctx, t('payment'), columnX(1), termsTop, columnWidth, [
+        input.paymentTerms || t('asAgreed'),
+      ]),
+      party(ctx, t('leadTime'), columnX(2), termsTop, columnWidth, [
+        input.leadTimeDays === null
+          ? t('onConfirmation')
+          : t('leadTimeValue', { days: input.leadTimeDays }),
+      ])
+    ) + 14
 
   if (input.notes) {
-    const notesTop = doc.y
-    drawText(doc, t('notes'), {
-      x: place(MARGIN, CONTENT_WIDTH),
-      y: notesTop,
-      width: CONTENT_WIDTH,
-      align: 'start',
-      rtl,
-      size: 7,
-      bold: true,
-      color: MUTED,
-      characterSpacing: rtl ? 0 : 0.8,
-    })
-    drawText(doc, input.notes, {
-      x: place(MARGIN, CONTENT_WIDTH),
-      y: notesTop + 12,
-      width: CONTENT_WIDTH,
-      align: 'start',
-      rtl,
-      size: 9,
-      color: INK,
-      lineGap: 1.5,
-    })
+    if (doc.y > CONTENT_BOTTOM - 40) continuationPage(ctx, input)
+    doc.y = labelled(ctx, t('notes'), input.notes, MARGIN, doc.y, CONTENT_WIDTH) + 12
   }
+
+  // --- Issue and signatures ------------------------------------------------
+  // The Layout Key's authentication area. It needs about 100pt; starting it
+  // at the foot of a page and running the signature lines off the bottom
+  // would be worse than a clean break.
+  if (doc.y > CONTENT_BOTTOM - 110) continuationPage(ctx, input)
+
+  rule(doc, 0.7, RULE)
+  doc.y += 12
+
+  doc.y =
+    labelled(
+      ctx,
+      t('placeOfIssue'),
+      t('issuePlace') + '   ·   ' + date(input.issuedAt),
+      MARGIN,
+      doc.y,
+      CONTENT_WIDTH
+    ) + 16
+
+  const signatureWidth = (CONTENT_WIDTH - 30) / 2
+  // Captured before either block is drawn. Read inline, the second argument
+  // would see a `doc.y` that the first block had already moved, and the two
+  // signature panels came out at different heights.
+  const signatureTop = doc.y
+  doc.y =
+    Math.max(
+      signatureBlock(ctx, t('signatureFor'), MARGIN, signatureTop, signatureWidth),
+      signatureBlock(
+        ctx,
+        t('signatureAccepted'),
+        MARGIN + signatureWidth + 30,
+        signatureTop,
+        signatureWidth
+      )
+    ) + 12
+
+  drawText(doc, t('notATaxInvoice'), {
+    x: MARGIN,
+    y: doc.y,
+    width: CONTENT_WIDTH,
+    align: 'start',
+    rtl,
+    size: 7,
+    color: MUTED,
+  })
 
   // --- Footer, on every page ----------------------------------------------
   // Needs `bufferPages`, or switchToPage throws on a document whose earlier
-  // pages have already been flushed.
-  const footer = [
+  // pages have already been flushed. Page "n of total" can only be written
+  // once the total is known, which is the other reason for buffering.
+  const identity = [
     GLEX_COMPANY.legalName,
     t('crLabel') + ' ' + GLEX_COMPANY.crNumber,
     t('vatLabel') + ' ' + GLEX_COMPANY.vatNumber,
@@ -463,13 +609,30 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   const pages = doc.bufferedPageRange()
   for (let index = 0; index < pages.count; index += 1) {
     doc.switchToPage(pages.start + index)
-    drawText(doc, footer, {
+
+    doc
+      .moveTo(MARGIN, FOOTER_Y - 8)
+      .lineTo(MARGIN + CONTENT_WIDTH, FOOTER_Y - 8)
+      .lineWidth(0.5)
+      .strokeColor(RULE)
+      .stroke()
+
+    drawText(doc, identity, {
       x: MARGIN,
-      y: 795,
-      width: CONTENT_WIDTH,
-      align: 'center',
+      y: FOOTER_Y,
+      width: CONTENT_WIDTH - 90,
+      align: 'start',
       rtl,
-      size: 7.5,
+      size: 7,
+      color: MUTED,
+    })
+    drawText(doc, t('page', { n: index + 1, total: pages.count }), {
+      x: place(MARGIN + CONTENT_WIDTH - 90, 90),
+      y: FOOTER_Y,
+      width: 90,
+      align: 'end',
+      rtl,
+      size: 7,
       color: MUTED,
     })
   }
@@ -490,6 +653,51 @@ function rule(doc: Doc, width: number, color: string): void {
 }
 
 /**
+ * Starts a continuation page.
+ *
+ * The Layout Key asks a continuation page to repeat the document's
+ * identification, and it is simply good sense: a loose second sheet with
+ * nothing but numbers on it cannot be matched back to the offer it belongs
+ * to. Page numbering is added at the end, once the total is known.
+ */
+function continuationPage(ctx: Ctx, input: QuotationDocumentInput): void {
+  const { doc, rtl, t, place } = ctx
+  doc.addPage()
+
+  const top = MARGIN
+  drawText(doc, t('title'), {
+    x: place(MARGIN, 200),
+    y: top,
+    width: 200,
+    align: 'start',
+    rtl,
+    size: 10,
+    bold: true,
+    color: INK,
+    characterSpacing: rtl ? 0 : 0.8,
+  })
+  drawText(
+    doc,
+    input.version > 1
+      ? input.reference + '   ·   ' + t('revision', { n: input.version })
+      : input.reference,
+    {
+      x: MARGIN,
+      y: top + 1,
+      width: CONTENT_WIDTH,
+      align: 'end',
+      rtl,
+      size: 8.5,
+      color: MUTED,
+    }
+  )
+
+  doc.y = top + 16
+  rule(doc, 0.7, RULE)
+  doc.y += 12
+}
+
+/**
  * A small caps-label block with one or more lines of value under it.
  *
  * Returns the y it ended at. Three of these sit side by side, and any of them
@@ -504,6 +712,18 @@ function party(
   width: number,
   values: (string | null)[]
 ): number {
+  return labelled(ctx, label, values.filter(Boolean).join('\n') || '—', x, y, width)
+}
+
+/** The same label-over-value block, for a single string. */
+function labelled(
+  ctx: Ctx,
+  label: string,
+  value: string,
+  x: number,
+  y: number,
+  width: number
+): number {
   const { doc, rtl, place } = ctx
   const physicalX = place(x, width)
 
@@ -513,22 +733,63 @@ function party(
     width,
     align: 'start',
     rtl,
-    size: 7,
+    size: 6.5,
     bold: true,
     color: MUTED,
     characterSpacing: rtl ? 0 : 0.8,
   })
 
-  return drawText(doc, values.filter(Boolean).join('\n') || '—', {
+  return drawText(doc, value, {
     x: physicalX,
-    y: y + 12,
+    y: y + 11,
     width,
     align: 'start',
     rtl,
     size: 9,
     color: INK,
-    lineGap: 1.5,
+    lineGap: 1.4,
   })
+}
+
+/** A caption with ruled lines under it for a name, a signature and a date. */
+function signatureBlock(ctx: Ctx, caption: string, x: number, y: number, width: number): number {
+  const { doc, rtl, t, place } = ctx
+  const physicalX = place(x, width)
+
+  drawText(doc, caption, {
+    x: physicalX,
+    y,
+    width,
+    align: 'start',
+    rtl,
+    size: 6.5,
+    bold: true,
+    color: MUTED,
+    characterSpacing: rtl ? 0 : 0.8,
+  })
+
+  let cursor = y + 24
+  for (const label of [t('signatureName'), t('signatureSign'), t('signatureDate')]) {
+    doc
+      .moveTo(physicalX, cursor)
+      .lineTo(physicalX + width, cursor)
+      .lineWidth(0.5)
+      .strokeColor(RULE)
+      .stroke()
+
+    drawText(doc, label, {
+      x: physicalX,
+      y: cursor + 2,
+      width,
+      align: 'start',
+      rtl,
+      size: 6.5,
+      color: MUTED,
+    })
+    cursor += 26
+  }
+
+  return cursor - 12
 }
 
 function totalRow(
@@ -551,22 +812,28 @@ function totalRow(
    * of overlapping glyphs. Asking how tall the text actually is costs nothing
    * and cannot be out by one case.
    */
-  const style = { x: 0, y: 0, width: labelWidth, size: 9, color: MUTED } as const
-  const labelHeight = measureText(doc, label, style)
+  const labelHeight = measureText(doc, label, {
+    x: 0,
+    y: 0,
+    width: labelWidth - 8,
+    size: 9,
+    color: MUTED,
+    rtl,
+  })
 
   drawText(doc, label, {
-    x: place(x, labelWidth),
+    x: place(x + 8, labelWidth - 8),
     y: top,
-    width: labelWidth,
+    width: labelWidth - 8,
     align: 'start',
     rtl,
     size: 9,
     color: MUTED,
   })
   drawText(doc, money(amount), {
-    x: place(x + labelWidth, valueWidth),
+    x: place(x + labelWidth, valueWidth - 8),
     y: top,
-    width: valueWidth,
+    width: valueWidth - 8,
     align: 'end',
     rtl,
     size: 9,
@@ -580,20 +847,27 @@ function tableHeader(ctx: Ctx): void {
   const { doc, rtl, t, place } = ctx
   const top = doc.y
 
+  // A tinted band rather than a rule: it separates the goods from everything
+  // above them at a glance, and it marks where the table restarts on a
+  // continuation page.
+  doc.rect(MARGIN, top, CONTENT_WIDTH, 15).fill(BAND)
+
   const head = (text: string, x: number, width: number, align: 'start' | 'end', offset = 0) =>
     drawText(doc, text, {
       x: place(x + offset, width - offset),
-      y: top,
+      y: top + 4.5,
       width: width - offset,
       align,
       rtl,
-      size: 7,
+      size: 6.5,
       bold: true,
       color: MUTED,
       characterSpacing: rtl ? 0 : 0.8,
     })
 
   let x = MARGIN
+  head(t('colItem'), x, COL.item, 'start', 4)
+  x += COL.item
   head(t('colDescription'), x, COL.description, 'start')
   x += COL.description
   head(t('colQuantity'), x, COL.quantity, 'end')
@@ -602,17 +876,26 @@ function tableHeader(ctx: Ctx): void {
   x += COL.unit
   head(t('colUnitPrice'), x, COL.unitPrice, 'end')
   x += COL.unitPrice
-  head(t('colAmount'), x, COL.amount, 'end')
+  head(t('colAmount'), x, COL.amount, 'end', 0)
 
-  doc.y = top + 12
-  rule(doc, 0.7, RULE)
-  doc.y += 8
+  doc.y = top + 15 + 8
 }
 
-function tableRow(ctx: Ctx, line: QuotationLineInput): void {
-  const { doc, rtl, place, money } = ctx
+function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
+  const { doc, rtl, place, money, t } = ctx
   const top = doc.y
   let x = MARGIN
+
+  drawText(doc, String(number), {
+    x: place(x + 4, COL.item - 4),
+    y: top,
+    width: COL.item - 4,
+    align: 'start',
+    rtl,
+    size: 9.5,
+    color: MUTED,
+  })
+  x += COL.item
 
   let descriptionBottom = drawText(doc, line.description, {
     x: place(x, COL.description - 8),
@@ -624,14 +907,24 @@ function tableRow(ctx: Ctx, line: QuotationLineInput): void {
     color: INK,
   })
 
-  if (line.detail) {
-    descriptionBottom = drawText(doc, line.detail, {
+  // The codes a customs broker and a buyer's purchasing system need, under
+  // the words a human reads.
+  const detail = [
+    line.itemCode,
+    line.commodityCode ? t('commodityCode', { code: line.commodityCode }) : null,
+    line.detail,
+  ]
+    .filter(Boolean)
+    .join('   ·   ')
+
+  if (detail) {
+    descriptionBottom = drawText(doc, detail, {
       x: place(x, COL.description - 8),
       y: descriptionBottom + 1,
       width: COL.description - 8,
       align: 'start',
       rtl,
-      size: 7.5,
+      size: 7,
       color: MUTED,
     })
   }
@@ -659,5 +952,8 @@ function tableRow(ctx: Ctx, line: QuotationLineInput): void {
 
   doc.y = rowBottom + 7
   rule(doc, 0.5, RULE)
-  doc.y += 8
+  doc.y += 7
 }
+
+/** Exported for the layout test: the page the footer must never be drawn over. */
+export const LAYOUT = { PAGE_HEIGHT, FOOTER_Y, CONTENT_BOTTOM, COL }

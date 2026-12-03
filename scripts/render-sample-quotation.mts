@@ -58,9 +58,11 @@ const pdf = await renderQuotationPdf({
   client: {
     company: 'Khairy Construction',
     contact: 'Hossam Khairy',
+    address: null,
     city: 'Khartoum',
     country: 'Sudan',
   },
+  destination: { city: 'Khartoum', country: 'Sudan' },
   lines: descriptions.map((item, index) => ({
     ...item,
     quantity: lines[index].quantity,

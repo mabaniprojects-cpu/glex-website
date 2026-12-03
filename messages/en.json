@@ -1280,7 +1280,6 @@
   "quotationDocument": {
     "title": "QUOTATION",
     "revision": "Revision {n}",
-    "to": "TO",
     "againstRfq": "AGAINST RFQ",
     "issued": "ISSUED",
     "received": "Received {date}",
@@ -1312,6 +1311,24 @@
     "addressLine2": "Ash Shati District, P.O. Box 442",
     "addressLine3": "Jeddah 21411, Kingdom of Saudi Arabia",
     "crLabel": "CR",
-    "vatLabel": "VAT"
+    "vatLabel": "VAT",
+    "seller": "SELLER",
+    "buyer": "BUYER",
+    "destination": "DESTINATION",
+    "currencyLabel": "CURRENCY",
+    "colItem": "#",
+    "commodityCode": "HS {code}",
+    "amountInWords": "AMOUNT IN WORDS",
+    "amountInWordsWhole": "{currency} {words} only",
+    "amountInWordsFraction": "{currency} {words} and {fraction}/100 only",
+    "placeOfIssue": "PLACE AND DATE OF ISSUE",
+    "issuePlace": "Jeddah, Kingdom of Saudi Arabia",
+    "signatureFor": "For and on behalf of the seller",
+    "signatureAccepted": "Accepted by the buyer",
+    "signatureName": "Name and title",
+    "signatureSign": "Signature and stamp",
+    "signatureDate": "Date",
+    "notATaxInvoice": "This document is a quotation issued for commercial purposes. It is not a tax invoice.",
+    "page": "Page {n} of {total}"
   }
 }

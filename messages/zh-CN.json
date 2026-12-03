@@ -1280,7 +1280,6 @@
   "quotationDocument": {
     "title": "报价单",
     "revision": "第 {n} 版",
-    "to": "致",
     "againstRfq": "对应询价单",
     "issued": "签发日期",
     "received": "收到日期 {date}",
@@ -1312,6 +1311,24 @@
     "addressLine2": "Ash Shati District, P.O. Box 442",
     "addressLine3": "沙特阿拉伯王国 吉达 21411",
     "crLabel": "商业登记号",
-    "vatLabel": "增值税号"
+    "vatLabel": "增值税号",
+    "seller": "卖方",
+    "buyer": "买方",
+    "destination": "目的地",
+    "currencyLabel": "币种",
+    "colItem": "#",
+    "commodityCode": "HS {code}",
+    "amountInWords": "金额大写",
+    "amountInWordsWhole": "{currency} {words} 整",
+    "amountInWordsFraction": "{currency} {words} {fraction}/100",
+    "placeOfIssue": "签发地与签发日期",
+    "issuePlace": "沙特阿拉伯王国吉达",
+    "signatureFor": "卖方代表",
+    "signatureAccepted": "买方确认",
+    "signatureName": "姓名及职务",
+    "signatureSign": "签字及盖章",
+    "signatureDate": "日期",
+    "notATaxInvoice": "本文件为商业用途的报价单，并非税务发票。",
+    "page": "第 {n} 页，共 {total} 页"
   }
 }

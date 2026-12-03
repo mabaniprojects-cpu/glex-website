@@ -1270,6 +1270,12 @@ model QuotationLine {
   unit        UnitOfMeasure
   unitPrice   Decimal       @db.Decimal(14, 2)
   lineTotal   Decimal       @db.Decimal(14, 2)
+  /// Customs commodity code (HS). Snapshotted at issue rather than read
+  /// live from the product: an export document has to keep saying what it
+  /// said when it was sent, even if the catalogue is recoded afterwards.
+  commodityCode String?
+  /// GLEX catalogue code, printed so the client can quote it back.
+  itemCode      String?
   sortOrder   Int           @default(0)
 
   quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)

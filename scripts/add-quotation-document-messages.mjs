@@ -19,7 +19,6 @@ const ADDITIONS = {
   en: {
     title: 'QUOTATION',
     revision: 'Revision {n}',
-    to: 'TO',
     againstRfq: 'AGAINST RFQ',
     issued: 'ISSUED',
     received: 'Received {date}',
@@ -56,7 +55,6 @@ const ADDITIONS = {
   ar: {
     title: 'عرض سعر',
     revision: 'المراجعة {n}',
-    to: 'إلى',
     againstRfq: 'مقابل طلب عرض سعر',
     issued: 'تاريخ الإصدار',
     received: 'ورد في {date}',
@@ -93,7 +91,6 @@ const ADDITIONS = {
   de: {
     title: 'ANGEBOT',
     revision: 'Revision {n}',
-    to: 'AN',
     againstRfq: 'ZU ANFRAGE',
     issued: 'AUSGESTELLT',
     received: 'Eingegangen {date}',
@@ -130,7 +127,6 @@ const ADDITIONS = {
   fr: {
     title: 'DEVIS',
     revision: 'Révision {n}',
-    to: 'À',
     againstRfq: 'RÉFÉRENCE DEMANDE',
     issued: 'ÉMIS LE',
     received: 'Reçue le {date}',
@@ -167,7 +163,6 @@ const ADDITIONS = {
   'zh-CN': {
     title: '报价单',
     revision: '第 {n} 版',
-    to: '致',
     againstRfq: '对应询价单',
     issued: '签发日期',
     received: '收到日期 {date}',

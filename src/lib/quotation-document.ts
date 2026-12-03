@@ -89,11 +89,20 @@ export async function attachGeneratedQuotationPdf(
         select: {
           reference: true,
           submittedAt: true,
-          destinationCity: true,
-          destinationCountry: true,
           guestName: true,
           guestCompany: true,
-          organization: { select: { name: true } },
+          destinationCity: true,
+          destinationCountry: true,
+          organization: {
+            select: {
+              name: true,
+              address: true,
+              city: true,
+              country: true,
+              crNumber: true,
+              vatNumber: true,
+            },
+          },
           createdBy: { select: { name: true } },
         },
       },
@@ -120,11 +129,22 @@ export async function attachGeneratedQuotationPdf(
       client: {
         company: quotation.rfq.organization?.name ?? quotation.rfq.guestCompany ?? null,
         contact: quotation.rfq.createdBy?.name ?? quotation.rfq.guestName ?? null,
+        // The buyer's OWN address. Separate from the destination below,
+        // because goods are routinely shipped somewhere the buyer is not.
+        address: quotation.rfq.organization?.address ?? null,
+        city: quotation.rfq.organization?.city ?? null,
+        country: quotation.rfq.organization?.country ?? null,
+        crNumber: quotation.rfq.organization?.crNumber ?? null,
+        vatNumber: quotation.rfq.organization?.vatNumber ?? null,
+      },
+      destination: {
         city: quotation.rfq.destinationCity,
         country: quotation.rfq.destinationCountry,
       },
       lines: quotation.lines.map((line) => ({
         description: line.description,
+        itemCode: line.itemCode,
+        commodityCode: line.commodityCode,
         quantity: Number(line.quantity),
         unit: unitLabel(line.unit, language),
         unitPrice: Number(line.unitPrice),

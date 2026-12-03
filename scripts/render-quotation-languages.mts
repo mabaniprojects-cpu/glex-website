@@ -59,13 +59,19 @@ for (const language of DOCUMENT_LANGUAGES) {
     client: {
       company: 'Zadna International Co.',
       contact: 'Procurement Department',
+      address: 'Al Amarat, Street 15',
       city: 'Khartoum',
       country: 'Sudan',
+      crNumber: '1-234-567',
+      vatNumber: 'SD-998877',
     },
+    destination: { city: 'Port Sudan', country: 'Sudan' },
     lines: [
       {
         // Arabic in the description whatever the document language is.
         description: 'حديد تسليح B500B 12 مم',
+        itemCode: 'GLEX-STL-0412',
+        commodityCode: '7214.20',
         detail: 'Bahra Cables, KSA — IEC 60502-1',
         quantity: quantities[0]!,
         unit: units.ton!,
@@ -74,6 +80,8 @@ for (const language of DOCUMENT_LANGUAGES) {
       },
       {
         description: 'Porcelain Floor Tile 600×600, polished',
+        itemCode: 'GLEX-TIL-0600',
+        commodityCode: '6907.21',
         detail: 'Origin: Kingdom of Saudi Arabia',
         quantity: quantities[1]!,
         unit: units.m2!,
@@ -83,6 +91,8 @@ for (const language of DOCUMENT_LANGUAGES) {
       {
         // Chinese in the description whatever the document language is.
         description: '钢制承插井盖 D400',
+        itemCode: 'GLEX-INF-0400',
+        commodityCode: '7325.10',
         detail: 'EN 124 D400',
         quantity: quantities[2]!,
         unit: units.piece!,

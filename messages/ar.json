@@ -1280,7 +1280,6 @@
   "quotationDocument": {
     "title": "عرض سعر",
     "revision": "المراجعة {n}",
-    "to": "إلى",
     "againstRfq": "مقابل طلب عرض سعر",
     "issued": "تاريخ الإصدار",
     "received": "ورد في {date}",
@@ -1312,6 +1311,24 @@
     "addressLine2": "حي الشاطئ، ص.ب. 442",
     "addressLine3": "جدة 21411، المملكة العربية السعودية",
     "crLabel": "س.ت.",
-    "vatLabel": "الرقم الضريبي"
+    "vatLabel": "الرقم الضريبي",
+    "seller": "البائع",
+    "buyer": "المشتري",
+    "destination": "جهة الوصول",
+    "currencyLabel": "العملة",
+    "colItem": "#",
+    "commodityCode": "النظام المنسق {code}",
+    "amountInWords": "المبلغ كتابةً",
+    "amountInWordsWhole": "{currency} {words} فقط لا غير",
+    "amountInWordsFraction": "{currency} {words} و{fraction}/100 فقط لا غير",
+    "placeOfIssue": "مكان وتاريخ الإصدار",
+    "issuePlace": "جدة، المملكة العربية السعودية",
+    "signatureFor": "عن البائع",
+    "signatureAccepted": "قبول المشتري",
+    "signatureName": "الاسم والصفة",
+    "signatureSign": "التوقيع والختم",
+    "signatureDate": "التاريخ",
+    "notATaxInvoice": "هذا المستند عرض سعر صادر لأغراض تجارية، وهو ليس فاتورة ضريبية.",
+    "page": "صفحة {n} من {total}"
   }
 }

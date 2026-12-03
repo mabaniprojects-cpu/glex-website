@@ -1280,7 +1280,6 @@
   "quotationDocument": {
     "title": "ANGEBOT",
     "revision": "Revision {n}",
-    "to": "AN",
     "againstRfq": "ZU ANFRAGE",
     "issued": "AUSGESTELLT",
     "received": "Eingegangen {date}",
@@ -1312,6 +1311,24 @@
     "addressLine2": "Ash Shati District, Postfach 442",
     "addressLine3": "Dschidda 21411, Königreich Saudi-Arabien",
     "crLabel": "HR-Nr.",
-    "vatLabel": "USt-Nr."
+    "vatLabel": "USt-Nr.",
+    "seller": "VERKÄUFER",
+    "buyer": "KÄUFER",
+    "destination": "BESTIMMUNGSORT",
+    "currencyLabel": "WÄHRUNG",
+    "colItem": "#",
+    "commodityCode": "HS {code}",
+    "amountInWords": "BETRAG IN WORTEN",
+    "amountInWordsWhole": "{currency} {words}",
+    "amountInWordsFraction": "{currency} {words} und {fraction}/100",
+    "placeOfIssue": "AUSSTELLUNGSORT UND -DATUM",
+    "issuePlace": "Dschidda, Königreich Saudi-Arabien",
+    "signatureFor": "Für den Verkäufer",
+    "signatureAccepted": "Vom Käufer angenommen",
+    "signatureName": "Name und Funktion",
+    "signatureSign": "Unterschrift und Stempel",
+    "signatureDate": "Datum",
+    "notATaxInvoice": "Dieses Dokument ist ein Angebot zu kaufmännischen Zwecken. Es ist keine Steuerrechnung.",
+    "page": "Seite {n} von {total}"
   }
 }

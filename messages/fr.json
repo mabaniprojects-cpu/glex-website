@@ -1280,7 +1280,6 @@
   "quotationDocument": {
     "title": "DEVIS",
     "revision": "Révision {n}",
-    "to": "À",
     "againstRfq": "RÉFÉRENCE DEMANDE",
     "issued": "ÉMIS LE",
     "received": "Reçue le {date}",
@@ -1312,6 +1311,24 @@
     "addressLine2": "Quartier Ash Shati, B.P. 442",
     "addressLine3": "Djeddah 21411, Royaume d'Arabie saoudite",
     "crLabel": "RC",
-    "vatLabel": "N° TVA"
+    "vatLabel": "N° TVA",
+    "seller": "VENDEUR",
+    "buyer": "ACHETEUR",
+    "destination": "DESTINATION",
+    "currencyLabel": "DEVISE",
+    "colItem": "#",
+    "commodityCode": "SH {code}",
+    "amountInWords": "MONTANT EN LETTRES",
+    "amountInWordsWhole": "{currency} {words}",
+    "amountInWordsFraction": "{currency} {words} et {fraction}/100",
+    "placeOfIssue": "LIEU ET DATE D'ÉMISSION",
+    "issuePlace": "Djeddah, Royaume d'Arabie saoudite",
+    "signatureFor": "Pour le vendeur",
+    "signatureAccepted": "Accepté par l'acheteur",
+    "signatureName": "Nom et fonction",
+    "signatureSign": "Signature et cachet",
+    "signatureDate": "Date",
+    "notATaxInvoice": "Ce document est un devis émis à des fins commerciales. Il ne constitue pas une facture fiscale.",
+    "page": "Page {n} sur {total}"
   }
 }
