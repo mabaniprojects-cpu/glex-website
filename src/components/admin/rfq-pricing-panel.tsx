@@ -248,10 +248,14 @@ export function RfqPricingPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('title')}</h2>
-          <p className="text-foreground-muted mt-1 text-sm">{t('description')}</p>
+          <p className="text-foreground-muted mt-1 text-sm">
+            {deliveryOnly ? t('descriptionDelivery') : t('description')}
+          </p>
         </div>
         <span className="text-foreground-muted shrink-0 text-xs font-medium">
-          {t('pricedCount', { priced: totals.pricedLines, total: totals.totalLines })}
+          {deliveryOnly
+            ? t('chargeCount', { count: services.length })
+            : t('pricedCount', { priced: totals.pricedLines, total: totals.totalLines })}
         </span>
       </div>
 
@@ -589,7 +593,7 @@ export function RfqPricingPanel({
           <>
             {deliveryTotals.marginRate > 0 ? (
               <>
-                <TotalRow label={t('costSubtotal')} value={deliveryTotals.baseSubtotal} />
+                <TotalRow label={t('servicesAtCost')} value={deliveryTotals.baseSubtotal} />
                 <TotalRow
                   label={t('marginLine', { rate: deliveryTotals.marginRate })}
                   value={deliveryTotals.marginAmount}
@@ -643,7 +647,13 @@ export function RfqPricingPanel({
 
         <p className="text-foreground-muted flex items-center gap-1.5 text-xs">
           <Calculator className="size-3.5 shrink-0" aria-hidden="true" />
-          {totals.isComplete ? t('readyToIssue') : t('incompleteHint')}
+          {deliveryOnly
+            ? services.length > 0
+              ? t('readyToIssueDelivery')
+              : t('addChargeHint')
+            : totals.isComplete
+              ? t('readyToIssue')
+              : t('incompleteHint')}
         </p>
       </div>
 
