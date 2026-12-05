@@ -265,3 +265,92 @@ export function parseAmount(input: string): number | null {
   const value = Number(cleaned)
   return Number.isFinite(value) && value >= 0 ? value : null
 }
+
+/**
+ * --- Delivery-only offers -------------------------------------------------
+ *
+ * A rate sheet has no quantities and no unit prices: a forwarder charges a
+ * whole amount against a basis ("per container", "per shipment"), so there is
+ * nothing to multiply out and two decimals are enough.
+ *
+ * The margin still goes on each LINE rather than on the total, for the same
+ * reason it goes on a unit price rather than the foot of a full quotation:
+ * the printed lines have to add up to the printed total. Mark up only the
+ * total and the arithmetic visibly fails, which tells the client something
+ * was added on top and roughly how much. Per line, there is nothing to see —
+ * it is simply the rate. `baseSubtotal` and `marginAmount` come back for the
+ * pricing screen, which is internal, and must never be printed.
+ */
+
+/** The order a rate sheet is read in. Origin, then the sea, then the extras. */
+export const SERVICE_GROUP_ORDER = ['ORIGIN', 'MAIN_TRANSPORT', 'EXTRAS'] as const
+
+export type ServiceGroupName = (typeof SERVICE_GROUP_ORDER)[number]
+
+/** One charge. `amount` is what the carrier charges US, before margin. */
+export type ServiceLineInput = {
+  amount: number
+}
+
+export type DeliveryCharges = {
+  vatRate: number
+  marginRate?: number
+}
+
+export type DeliveryTotals = {
+  /** Per line, after margin, in the order given. What prints. */
+  sellingAmounts: number[]
+  marginRate: number
+  /** INTERNAL — what the carriage costs us. Never printed. */
+  baseSubtotal: number
+  /** INTERNAL — the difference. Never printed. */
+  marginAmount: number
+  servicesSubtotal: number
+  vatRate: number
+  vatAmount: number
+  total: number
+}
+
+/** Applies the margin to one amount in cents, rounding half away from zero. */
+function withMarginCents(costCents: number, marginRate: number): number {
+  const scaled = costCents * (1 + marginRate / 100)
+  return scaled < 0 ? -Math.round(-scaled) : Math.round(scaled)
+}
+
+export function computeDeliveryTotals(
+  services: ServiceLineInput[],
+  charges: DeliveryCharges
+): DeliveryTotals {
+  const marginRate =
+    charges.marginRate !== undefined && Number.isFinite(charges.marginRate)
+      ? charges.marginRate
+      : 0
+
+  const sellingAmounts: number[] = []
+  let baseCents = 0
+  let servicesCents = 0
+
+  for (const service of services) {
+    const costCents = toCents(service.amount)
+    const sellCents = withMarginCents(costCents, marginRate)
+    baseCents += costCents
+    servicesCents += sellCents
+    sellingAmounts.push(fromCents(sellCents))
+  }
+
+  // KSA VAT applies to the whole consideration. On a delivery offer the
+  // service charges ARE the whole consideration.
+  const rate = Number.isFinite(charges.vatRate) ? charges.vatRate : 0
+  const vatCents = Math.round((servicesCents * rate) / 100)
+
+  return {
+    sellingAmounts,
+    marginRate,
+    baseSubtotal: fromCents(baseCents),
+    marginAmount: fromCents(servicesCents - baseCents),
+    servicesSubtotal: fromCents(servicesCents),
+    vatRate: rate,
+    vatAmount: fromCents(vatCents),
+    total: fromCents(servicesCents + vatCents),
+  }
+}

@@ -180,6 +180,24 @@ enum Incoterm {
   DDP
 }
 
+/// What an offer is actually for. A client who has already bought the goods
+/// elsewhere and wants only the carriage gets a rate sheet, not a quotation
+/// with the goods struck out: no item table, no goods subtotal, and the
+/// charges carry the margin instead.
+enum QuotationScope {
+  FULL
+  DELIVERY_ONLY
+}
+
+/// The three bands every forwarder's rate sheet is grouped into. Named after
+/// what they are rather than where they sit, so the order is the renderer's
+/// business and not the data's.
+enum ServiceGroup {
+  ORIGIN
+  MAIN_TRANSPORT
+  EXTRAS
+}
+
 enum UnitOfMeasure {
   PIECE
   BOX
@@ -1216,14 +1234,14 @@ model RFQWorkflowEntry {
 }
 
 model Quotation {
-  id               String    @id @default(uuid()) @db.Uuid
-  rfqId            String    @db.Uuid
-  reference        String    @unique
-  version          Int       @default(1)
-  fileId           String?   @db.Uuid
-  currency         String    @default("SAR")
-  notes            String?   @db.Text
-  validUntil       DateTime?
+  id         String    @id @default(uuid()) @db.Uuid
+  rfqId      String    @db.Uuid
+  reference  String    @unique
+  version    Int       @default(1)
+  fileId     String?   @db.Uuid
+  currency   String    @default("SAR")
+  notes      String?   @db.Text
+  validUntil DateTime?
 
   /// --- The offer, frozen -------------------------------------------------
   /// Every figure below is a SNAPSHOT taken when the quotation was issued. It
@@ -1231,44 +1249,59 @@ model Quotation {
   /// what the client was sent must still read back exactly as it was sent.
   /// All are nullable because quotations issued before this existed have none,
   /// and because an offer may still be sent as a hand-built uploaded document.
-  goodsSubtotal     Decimal?  @db.Decimal(14, 2)
-  freightAmount     Decimal?  @db.Decimal(14, 2)
-  insuranceAmount   Decimal?  @db.Decimal(14, 2)
-  otherCharges      Decimal?  @db.Decimal(14, 2)
+  goodsSubtotal     Decimal?        @db.Decimal(14, 2)
+  freightAmount     Decimal?        @db.Decimal(14, 2)
+  insuranceAmount   Decimal?        @db.Decimal(14, 2)
+  otherCharges      Decimal?        @db.Decimal(14, 2)
   otherChargesLabel String?
   /// VAT as a percentage, so a zero-rated export records an explicit 0 rather
   /// than a null that cannot be told apart from "nobody said".
-  vatRate           Decimal?  @db.Decimal(5, 2)
-  vatAmount         Decimal?  @db.Decimal(14, 2)
-  totalAmount       Decimal?  @db.Decimal(14, 2)
+  vatRate           Decimal?        @db.Decimal(5, 2)
+  vatAmount         Decimal?        @db.Decimal(14, 2)
+  totalAmount       Decimal?        @db.Decimal(14, 2)
   incoterm          Incoterm?
   /// The named place an Incoterm is meaningless without: "CFR Port Sudan".
   incotermPlace     String?
   paymentTerms      String?
   leadTimeDays      Int?
+  /// What this offer was for when it was issued. A snapshot like the figures
+  /// above: an offer sent as a rate sheet must still read back as one after
+  /// the draft behind it has been switched to something else. Null on offers
+  /// issued before this existed, which are all full quotations.
+  quotationScope    QuotationScope?
+  /// The route, frozen. Only a delivery offer sets these.
+  routeOrigin       String?
+  routeScope        String?
+  portOfLoading     String?
+  equipment         String?
+  /// The service lines added up, after margin. The counterpart of
+  /// goodsSubtotal, and null on a full quotation for the same reason
+  /// goodsSubtotal is null on a delivery one.
+  servicesSubtotal  Decimal?        @db.Decimal(14, 2)
   /// The margin that was applied when this offer was built, as a percentage.
   /// A snapshot like the figures above, and internal like the draft it came
   /// from: it is kept so the commercial result of an offer can be read back
   /// later, never so it can be printed. Null on offers issued before it
   /// existed, which is not the same as a margin of zero.
-  marginRate        Decimal?  @db.Decimal(5, 2)
+  marginRate        Decimal?        @db.Decimal(5, 2)
   /// The language the document was issued in, as a site locale ("en", "ar").
   /// A snapshot like the figures above: regenerating must reproduce the
   /// document that was sent, not the language whoever presses the button
   /// happens to prefer today. Null on offers issued before this existed.
   documentLanguage  String?
-  sentAt           DateTime?
-  acceptedAt       DateTime?
+  sentAt            DateTime?
+  acceptedAt        DateTime?
   /// Set by the accountant once the order has been invoiced. Finance is read-
   /// only everywhere else, so this is the single field that desk writes.
-  invoicedAt       DateTime?
-  invoiceReference String?
-  rejectedAt       DateTime?
-  rejectionReason  String?   @db.Text
+  invoicedAt        DateTime?
+  invoiceReference  String?
+  rejectedAt        DateTime?
+  rejectionReason   String?         @db.Text
 
-  rfq   RFQ             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  file  StoredFile?     @relation(fields: [fileId], references: [id], onDelete: SetNull)
-  lines QuotationLine[]
+  rfq      RFQ                    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  file     StoredFile?            @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  lines    QuotationLine[]
+  services QuotationServiceLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1281,27 +1314,70 @@ model Quotation {
 /// A copy of the RFQ item as it stood when the offer went out, not a reference
 /// to it: the description and quantity are duplicated on purpose, so editing
 /// the RFQ afterwards cannot change what a client was quoted.
+/// A charge on a delivery offer, as a forwarder's rate sheet lists it. The
+/// DRAFT: editable until the offer is issued, then copied onto a
+/// QuotationServiceLine so re-pricing never rewrites what was already sent.
+model RfqServiceLine {
+  id        String       @id @default(uuid()) @db.Uuid
+  pricingId String       @db.Uuid
+  group     ServiceGroup
+  name      String
+  /// What the rate is charged against: "Container", "Shipment", "W/M".
+  /// Free text, because every forwarder words it differently.
+  rateBasis String?
+  /// What the carrier charges US, before margin — the same contract as
+  /// RFQItem.unitPrice. Two decimals: a freight charge is quoted as a whole
+  /// amount, not a rate per unit that has to survive multiplication.
+  amount    Decimal      @db.Decimal(14, 2)
+  sortOrder Int          @default(0)
+
+  pricing RfqPricing @relation(fields: [pricingId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pricingId])
+}
+
+/// A charge as it was printed. Frozen at issue, margin already folded in.
+model QuotationServiceLine {
+  id          String       @id @default(uuid()) @db.Uuid
+  quotationId String       @db.Uuid
+  group       ServiceGroup
+  name        String
+  rateBasis   String?
+  /// What the client pays. The cost it came from stays on the draft.
+  amount      Decimal      @db.Decimal(14, 2)
+  sortOrder   Int          @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([quotationId])
+}
+
 model QuotationLine {
-  id          String        @id @default(uuid()) @db.Uuid
-  quotationId String        @db.Uuid
+  id            String        @id @default(uuid()) @db.Uuid
+  quotationId   String        @db.Uuid
   /// Kept for traceability only. SetNull: deleting an RFQ line must not erase
   /// a line of an offer already sent.
-  rfqItemId   String?       @db.Uuid
-  description String
-  quantity    Decimal       @db.Decimal(14, 3)
-  unit        UnitOfMeasure
+  rfqItemId     String?       @db.Uuid
+  description   String
+  quantity      Decimal       @db.Decimal(14, 3)
+  unit          UnitOfMeasure
   /// Four decimal places, matching RFQItem.unitPrice, so freezing a draft
   /// onto an issued offer cannot change the figure on its way across. The
   /// line total stays at two: that is what the client pays.
-  unitPrice   Decimal       @db.Decimal(16, 4)
-  lineTotal   Decimal       @db.Decimal(14, 2)
+  unitPrice     Decimal       @db.Decimal(16, 4)
+  lineTotal     Decimal       @db.Decimal(14, 2)
   /// Customs commodity code (HS). Snapshotted at issue rather than read
   /// live from the product: an export document has to keep saying what it
   /// said when it was sent, even if the catalogue is recoded afterwards.
   commodityCode String?
   /// GLEX catalogue code, printed so the client can quote it back.
   itemCode      String?
-  sortOrder   Int           @default(0)
+  sortOrder     Int           @default(0)
 
   quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   rfqItem   RFQItem?  @relation(fields: [rfqItemId], references: [id], onDelete: SetNull)
@@ -1344,15 +1420,29 @@ model RfqPricing {
   incotermPlace     String?
   paymentTerms      String?
   leadTimeDays      Int?
+
+  /// FULL prints the goods table; DELIVERY_ONLY prints the service rate
+  /// sheet below instead. Defaults to FULL so every draft that exists keeps
+  /// behaving exactly as it did.
+  quotationScope   QuotationScope @default(FULL)
+  /// The route, which a delivery offer is meaningless without. Destination
+  /// is already on the RFQ; none of the rest of it is.
+  routeOrigin      String?
+  /// The span of the service, as the trade writes it: "Door → Port".
+  routeScope       String?
+  portOfLoading    String?
+  /// Equipment the rate is quoted against: "40HC", "2 x 20GP", "LCL".
+  equipment        String?
   /// The language the offer will be written in when it is issued. Defaults to
   /// English rather than the staff member's own interface language: the
   /// document goes to the client, not to the person typing it.
-  documentLanguage  String    @default("en")
+  documentLanguage String         @default("en")
 
   updatedById String? @db.Uuid
 
-  rfq       RFQ   @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  updatedBy User? @relation("RfqPricingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  rfq       RFQ              @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  updatedBy User?            @relation("RfqPricingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  services  RfqServiceLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

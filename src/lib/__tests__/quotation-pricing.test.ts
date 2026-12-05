@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  computeDeliveryTotals,
   computeTotals,
   formatAmount,
   formatUnitPrice,
@@ -311,5 +312,88 @@ describe('profit margin', () => {
   it('treats a margin above a hundred per cent as a markup, not a share', () => {
     // A 100% margin doubles the cost; it does not make the price infinite.
     expect(sellingUnitPrice(50, 100)).toBe(100)
+  })
+})
+
+describe('computeDeliveryTotals', () => {
+  // Kuehne + Nagel's own offer to GLEX, FEJED261123000401: precarriage
+  // 1,280.00 and seafreight 1,620.00, USD, rate total 2,900.00.
+  const KN = [{ amount: 1280 }, { amount: 1620 }]
+
+  it('marks up what the carrier charges us', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0, marginRate: 5 })
+
+    expect(totals.sellingAmounts).toEqual([1344, 1701])
+    expect(totals.servicesSubtotal).toBe(3045)
+    expect(totals.total).toBe(3045)
+  })
+
+  it('keeps the cost off the printed figures but available to the desk', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0, marginRate: 5 })
+
+    expect(totals.baseSubtotal).toBe(2900)
+    expect(totals.marginAmount).toBe(145)
+    // What prints is the marked-up figure, with nothing beside it to subtract.
+    expect(totals.servicesSubtotal).toBe(2900 + 145)
+  })
+
+  it('gives the same answer as marking up the total', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0, marginRate: 5 })
+
+    expect(totals.servicesSubtotal).toBe(2900 * 1.05)
+  })
+
+  it('always has the printed lines add up to the printed total', () => {
+    // Deliberately awkward: 5 cents at 5% is 5.25 cents, which rounds back to
+    // 5 — so per line the pair comes to 0.10, while marking up the total
+    // would give 0.11. We take the per-line answer, because a client with a
+    // calculator must be able to add the lines and reach the total. The cent
+    // is the price of the margin staying invisible.
+    const totals = computeDeliveryTotals([{ amount: 0.05 }, { amount: 0.05 }], {
+      vatRate: 0,
+      marginRate: 5,
+    })
+
+    const summed = totals.sellingAmounts.reduce((a, b) => a + b, 0)
+    expect(summed).toBeCloseTo(totals.servicesSubtotal, 2)
+    expect(totals.servicesSubtotal).toBe(0.1)
+  })
+
+  it('passes the carrier price straight through at zero margin', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0, marginRate: 0 })
+
+    expect(totals.sellingAmounts).toEqual([1280, 1620])
+    expect(totals.servicesSubtotal).toBe(2900)
+    expect(totals.marginAmount).toBe(0)
+  })
+
+  it('treats a missing margin as none rather than as five', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0 })
+
+    expect(totals.marginRate).toBe(0)
+    expect(totals.servicesSubtotal).toBe(2900)
+  })
+
+  it('charges VAT on what the client pays, not on what it cost us', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 15, marginRate: 5 })
+
+    // 15% of 3,045.00, not of 2,900.00.
+    expect(totals.vatAmount).toBe(456.75)
+    expect(totals.total).toBe(3501.75)
+  })
+
+  it('zero-rates an export, which is the default', () => {
+    const totals = computeDeliveryTotals(KN, { vatRate: 0, marginRate: 5 })
+
+    expect(totals.vatAmount).toBe(0)
+    expect(totals.total).toBe(totals.servicesSubtotal)
+  })
+
+  it('totals an empty rate sheet to nothing rather than to NaN', () => {
+    const totals = computeDeliveryTotals([], { vatRate: 15, marginRate: 5 })
+
+    expect(totals.servicesSubtotal).toBe(0)
+    expect(totals.vatAmount).toBe(0)
+    expect(totals.total).toBe(0)
   })
 })
