@@ -490,7 +490,6 @@
     "description": "Geben Sie für jede Position einen Einzelpreis ein. Nichts davon erreicht den Kunden, bis Sie das Angebot unten herausgeben.",
     "noItems": "Diese Anfrage enthält keine Positionen zum Kalkulieren.",
     "pricedCount": "{priced} von {total} Positionen kalkuliert",
-    "unitPrice": "Einzelpreis",
     "unitPriceFor": "Einzelpreis für {item}",
     "lineTotal": "Positionssumme",
     "currency": "Währung",
@@ -538,7 +537,13 @@
     "clientEmailHint": "Wohin das Angebot geht. Kann später ergänzt werden.",
     "itemsHint": "Was der Kunde angefragt hat. Die Preise folgen auf der Preisseite.",
     "createAndPrice": "Anlegen und bepreisen",
-    "createAndPriceHint": "Speichert die Anfrage und öffnet sie zur Bepreisung. Der Kunde wird nicht benachrichtigt."
+    "createAndPriceHint": "Speichert die Anfrage und öffnet sie zur Bepreisung. Der Kunde wird nicht benachrichtigt.",
+    "costPrice": "Einkauf",
+    "sellingPrice": "Verkauf",
+    "marginRate": "Gewinnmarge (%)",
+    "marginRateHint": "Wird auf jeden Einkaufspreis aufgeschlagen. Erscheint nie im Angebot.",
+    "costSubtotal": "Ware zum Einkaufspreis",
+    "marginLine": "Marge {rate}%"
   },
   "tracking": {
     "title": "Sendungsverfolgung",

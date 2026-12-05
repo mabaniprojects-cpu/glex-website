@@ -490,7 +490,6 @@
     "description": "为每一行填写单价。在您发出下方报价之前，这里的内容不会传给客户。",
     "noItems": "此询价没有可核算的明细行。",
     "pricedCount": "已核算 {total} 行中的 {priced} 行",
-    "unitPrice": "单价",
     "unitPriceFor": "{item} 的单价",
     "lineTotal": "行小计",
     "currency": "币种",
@@ -538,7 +537,13 @@
     "clientEmailHint": "报价单的发送地址，可稍后补充。",
     "itemsHint": "客户所需的货品。价格将在报价页面填写。",
     "createAndPrice": "创建并报价",
-    "createAndPriceHint": "保存该询价并进入报价页面。不会通知客户。"
+    "createAndPriceHint": "保存该询价并进入报价页面。不会通知客户。",
+    "costPrice": "成本",
+    "sellingPrice": "售价",
+    "marginRate": "利润率（%）",
+    "marginRateHint": "加在每项成本价之上。绝不显示在报价单上。",
+    "costSubtotal": "货品成本小计",
+    "marginLine": "利润 {rate}%"
   },
   "tracking": {
     "title": "货运追踪",

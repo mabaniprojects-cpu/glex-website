@@ -15,6 +15,17 @@
  * in ten-thousandths, and the product is taken in BigInt before being rounded
  * once, to cents — BigInt because thousandths times ten-thousandths leaves the
  * range where a double is exact, and a quotation is not the place to find out.
+ *
+ * MARGIN. The price the desk types is the base — what the goods cost us. The
+ * client is quoted that plus a margin, and the margin is applied PER UNIT,
+ * before the line is multiplied out, rather than as a lump added at the end.
+ * Two reasons. The printed line totals must add up to the printed subtotal,
+ * because the client will check them with a calculator, and a lump sum at the
+ * foot would have to appear as a line of its own to make the sum work — a
+ * line that would tell the client exactly what our margin is. Folding it into
+ * the unit price leaves nothing on the document to read: it is simply the
+ * price. `baseSubtotal` and `marginAmount` are returned for the pricing
+ * screen, which is internal, and must never be printed.
  */
 
 /** A quantity/price pair. `unitPrice` is null while a line is still unpriced. */
@@ -29,11 +40,28 @@ export type PricingCharges = {
   otherCharges: number | null
   /** VAT as a percentage. 0 is a real answer — a zero-rated export. */
   vatRate: number
+  /**
+   * Margin as a percentage, added to each unit price before anything is
+   * totalled. Optional so that every caller written before it existed still
+   * compiles and still means what it meant: absent is zero.
+   */
+  marginRate?: number
 }
 
 export type PricingTotals = {
   /** Per-line totals, in input order, null where the line has no price yet. */
   lineTotals: (number | null)[]
+  /**
+   * What the client will be charged per unit: the entered price plus margin.
+   * This is the figure that reaches the document; the entered one never does.
+   */
+  sellingPrices: (number | null)[]
+  /** The margin as applied, so a caller never has to assume a default. */
+  marginRate: number
+  /** Goods at the entered prices, before margin. Internal only. */
+  baseSubtotal: number
+  /** What the margin adds. Internal only — see the note on this module. */
+  marginAmount: number
   goodsSubtotal: number
   freightAmount: number
   insuranceAmount: number
@@ -85,6 +113,20 @@ export function roundUnitPrice(value: number): number {
 }
 
 /**
+ * The price a client is quoted for one unit: the base plus the margin.
+ *
+ * Rounded to the same four places the base is, so that the figure printed on
+ * the document is the figure the line total was computed from. Rounding it
+ * later, or printing an unrounded one, would put the offer a few cents out of
+ * agreement with itself on a long line.
+ */
+export function sellingUnitPrice(basePrice: number, marginRate: number): number {
+  if (!Number.isFinite(basePrice)) return 0
+  const rate = Number.isFinite(marginRate) ? marginRate : 0
+  return roundUnitPrice(basePrice * (1 + rate / 100))
+}
+
+/**
  * Written as BigInt() calls rather than 0n literals: the project compiles at
  * an ES2017 target, where the literal form is a type error. Raising the target
  * for one multiplication would change how every other file is checked.
@@ -116,17 +158,30 @@ function lineTotalCents(quantity: number, unitPrice: number): number {
 
 export function computeTotals(lines: PricingLine[], charges: PricingCharges): PricingTotals {
   const lineTotals: (number | null)[] = []
+  const sellingPrices: (number | null)[] = []
   let goodsCents = 0
+  let baseCents = 0
   let pricedLines = 0
+
+  const marginRate =
+    charges.marginRate !== undefined && Number.isFinite(charges.marginRate)
+      ? charges.marginRate
+      : 0
 
   for (const line of lines) {
     if (line.unitPrice === null || !Number.isFinite(line.unitPrice)) {
       lineTotals.push(null)
+      sellingPrices.push(null)
       continue
     }
-    const cents = lineTotalCents(line.quantity, line.unitPrice)
+    // The margin goes on the unit price, then the line is multiplied out —
+    // see the note at the top of this module for why, and not the other way.
+    const selling = sellingUnitPrice(line.unitPrice, marginRate)
+    const cents = lineTotalCents(line.quantity, selling)
     lineTotals.push(fromCents(cents))
+    sellingPrices.push(selling)
     goodsCents += cents
+    baseCents += lineTotalCents(line.quantity, line.unitPrice)
     pricedLines += 1
   }
 
@@ -142,6 +197,10 @@ export function computeTotals(lines: PricingLine[], charges: PricingCharges): Pr
 
   return {
     lineTotals,
+    sellingPrices,
+    marginRate,
+    baseSubtotal: fromCents(baseCents),
+    marginAmount: fromCents(goodsCents - baseCents),
     goodsSubtotal: fromCents(goodsCents),
     freightAmount: fromCents(freightCents),
     insuranceAmount: fromCents(insuranceCents),

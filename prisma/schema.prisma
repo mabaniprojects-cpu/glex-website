@@ -1239,6 +1239,12 @@ model Quotation {
   incotermPlace     String?
   paymentTerms      String?
   leadTimeDays      Int?
+  /// The margin that was applied when this offer was built, as a percentage.
+  /// A snapshot like the figures above, and internal like the draft it came
+  /// from: it is kept so the commercial result of an offer can be read back
+  /// later, never so it can be printed. Null on offers issued before it
+  /// existed, which is not the same as a margin of zero.
+  marginRate        Decimal?  @db.Decimal(5, 2)
   /// The language the document was issued in, as a site locale ("en", "ar").
   /// A snapshot like the figures above: regenerating must reproduce the
   /// document that was sent, not the language whoever presses the button
@@ -1317,6 +1323,16 @@ model RfqPricing {
   /// Defaults to 0: goods leaving the Kingdom are a zero-rated export. A
   /// domestic buyer is the exception, and has to be set to 15 deliberately.
   vatRate           Decimal   @default(0) @db.Decimal(5, 2)
+  /// Margin as a percentage, added to every unit price before the offer is
+  /// totalled. The price the desk types is what the goods cost us; this is
+  /// what turns it into what the client pays.
+  ///
+  /// INTERNAL. It is never printed, never sent, and never reaches the client
+  /// dashboard — folded into the unit price instead, so the document shows a
+  /// price and nothing that could be read back as a cost. The migration gave
+  /// existing drafts 0 and new ones 5: a draft someone had already priced
+  /// must not change by five per cent because a column was added under it.
+  marginRate        Decimal   @default(5) @db.Decimal(5, 2)
   incoterm          Incoterm?
   incotermPlace     String?
   paymentTerms      String?

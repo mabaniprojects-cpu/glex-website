@@ -490,7 +490,6 @@
     "description": "Saisissez un prix unitaire pour chaque ligne. Rien ici n'atteint le client tant que vous n'avez pas émis l'offre ci-dessous.",
     "noItems": "Cette demande ne comporte aucune ligne à chiffrer.",
     "pricedCount": "{priced} ligne(s) chiffrée(s) sur {total}",
-    "unitPrice": "Prix unitaire",
     "unitPriceFor": "Prix unitaire pour {item}",
     "lineTotal": "Total de la ligne",
     "currency": "Devise",
@@ -538,7 +537,13 @@
     "clientEmailHint": "Où le devis sera envoyé. Peut être renseigné plus tard.",
     "itemsHint": "Ce que le client a demandé. Les prix viennent ensuite, sur la page de tarification.",
     "createAndPrice": "Créer et chiffrer",
-    "createAndPriceHint": "Enregistre la demande et l'ouvre pour chiffrage. Le client n'est pas averti."
+    "createAndPriceHint": "Enregistre la demande et l'ouvre pour chiffrage. Le client n'est pas averti.",
+    "costPrice": "Coût",
+    "sellingPrice": "Vente",
+    "marginRate": "Marge bénéficiaire (%)",
+    "marginRateHint": "Ajoutée à chaque prix de revient. N'apparaît jamais sur le devis.",
+    "costSubtotal": "Marchandises au prix de revient",
+    "marginLine": "Marge {rate} %"
   },
   "tracking": {
     "title": "Suivi des expéditions",

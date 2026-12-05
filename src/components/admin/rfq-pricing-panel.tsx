@@ -8,7 +8,12 @@ import { Field, FieldDescription, FieldInput, FieldLabel, FieldSelect } from '@/
 import { useRouter } from '@/i18n/navigation'
 import { localeLabels, locales } from '@/i18n/routing'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
-import { computeTotals, formatAmount, parseAmount } from '@/lib/quotation-pricing'
+import {
+  computeTotals,
+  formatAmount,
+  formatUnitPrice,
+  parseAmount,
+} from '@/lib/quotation-pricing'
 
 /**
  * Where a quotation is actually built.
@@ -46,6 +51,7 @@ export type PricingDraft = {
   otherCharges: number | null
   otherChargesLabel: string | null
   vatRate: number
+  marginRate: number
   incoterm: string | null
   incotermPlace: string | null
   paymentTerms: string | null
@@ -90,6 +96,9 @@ export function RfqPricingPanel({
   const [other, setOther] = React.useState(initialAmount(draft?.otherCharges ?? null))
   const [otherLabel, setOtherLabel] = React.useState(draft?.otherChargesLabel ?? '')
   const [vatRate, setVatRate] = React.useState(String(draft?.vatRate ?? 0))
+  // 5 for a new draft, matching the column default, so the screen and the
+  // database agree before anything is saved.
+  const [marginRate, setMarginRate] = React.useState(String(draft?.marginRate ?? 5))
   const [incoterm, setIncoterm] = React.useState(draft?.incoterm ?? requestedIncoterm ?? '')
   const [incotermPlace, setIncotermPlace] = React.useState(draft?.incotermPlace ?? '')
   const [paymentTerms, setPaymentTerms] = React.useState(draft?.paymentTerms ?? '')
@@ -109,6 +118,7 @@ export function RfqPricingPanel({
       insuranceAmount: parseAmount(insurance),
       otherCharges: parseAmount(other),
       vatRate: parseAmount(vatRate) ?? 0,
+      marginRate: parseAmount(marginRate) ?? 0,
     }
   )
 
@@ -128,6 +138,7 @@ export function RfqPricingPanel({
         otherCharges: parseAmount(other) ?? '',
         otherChargesLabel: otherLabel,
         vatRate: parseAmount(vatRate) ?? 0,
+        marginRate: parseAmount(marginRate) ?? 0,
         incoterm,
         incotermPlace,
         paymentTerms,
@@ -174,7 +185,7 @@ export function RfqPricingPanel({
 
       {/* The table scrolls rather than squeezing the price column to nothing. */}
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-sm">
+        <table className="w-full min-w-[42rem] text-sm">
           <caption className="sr-only">{t('title')}</caption>
           <thead>
             <tr className="text-foreground-muted border-border-subtle border-b text-start text-xs uppercase">
@@ -188,7 +199,10 @@ export function RfqPricingPanel({
                 {rfqT('unit')}
               </th>
               <th scope="col" className="py-2 pe-3 text-end font-semibold">
-                {t('unitPrice')}
+                {t('costPrice')}
+              </th>
+              <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                {t('sellingPrice')}
               </th>
               <th scope="col" className="py-2 text-end font-semibold">
                 {t('lineTotal')}
@@ -198,6 +212,7 @@ export function RfqPricingPanel({
           <tbody>
             {items.map((item, index) => {
               const lineTotal = totals.lineTotals[index]
+              const selling = totals.sellingPrices[index]
               return (
                 <tr key={item.id} className="border-border-subtle border-b align-middle">
                   <td className="py-3 pe-3">
@@ -221,6 +236,17 @@ export function RfqPricingPanel({
                       }
                       className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-32 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
                     />
+                  </td>
+                  {/* What the client will actually be charged. Shown beside
+                      the cost so the desk can see the margin working rather
+                      than trust it, and because this is the only figure that
+                      reaches the document. */}
+                  <td className="py-3 pe-3 text-end tabular-nums">
+                    {selling === null ? (
+                      <span className="text-foreground-muted">—</span>
+                    ) : (
+                      <span className="font-medium">{formatUnitPrice(selling)}</span>
+                    )}
                   </td>
                   <td className="py-3 text-end font-medium tabular-nums">
                     {lineTotal === null ? (
@@ -300,6 +326,16 @@ export function RfqPricingPanel({
         </Field>
 
         <Field>
+          <FieldLabel>{t('marginRate')}</FieldLabel>
+          <FieldInput
+            inputMode="decimal"
+            value={marginRate}
+            onChange={(event) => setMarginRate(event.target.value)}
+          />
+          <FieldDescription>{t('marginRateHint')}</FieldDescription>
+        </Field>
+
+        <Field>
           <FieldLabel>{t('vatRate')}</FieldLabel>
           <FieldInput
             inputMode="decimal"
@@ -353,6 +389,17 @@ export function RfqPricingPanel({
 
       {/* --- Totals ------------------------------------------------------- */}
       <dl className="border-border-subtle ms-auto mt-6 max-w-sm space-y-1.5 text-sm">
+        {/* Cost and margin are shown here and NOWHERE else: this panel is
+            internal, and the document built from it carries neither. */}
+        {totals.marginRate > 0 ? (
+          <>
+            <TotalRow label={t('costSubtotal')} value={totals.baseSubtotal} />
+            <TotalRow
+              label={t('marginLine', { rate: totals.marginRate })}
+              value={totals.marginAmount}
+            />
+          </>
+        ) : null}
         <TotalRow label={t('goodsSubtotal')} value={totals.goodsSubtotal} />
         {totals.freightAmount > 0 ? (
           <TotalRow label={t('freight')} value={totals.freightAmount} />

@@ -136,6 +136,7 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
       pricing?.insuranceAmount === undefined ? null : Number(pricing.insuranceAmount ?? 0),
     otherCharges: pricing?.otherCharges === undefined ? null : Number(pricing.otherCharges ?? 0),
     vatRate: pricing ? Number(pricing.vatRate) : 0,
+    marginRate: pricing ? Number(pricing.marginRate) : 0,
   })
 
   // Priced only when EVERY line carries a price. A partly priced offer is a
@@ -181,13 +182,19 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
                 // later must produce the language the client was sent, not
                 // whatever the draft has drifted to since.
                 documentLanguage: pricing!.documentLanguage,
+                // Kept so the commercial result can be read back later. Like
+                // the draft it came from, it is never printed.
+                marginRate: Number(pricing!.marginRate),
                 lines: {
                   create: rfq.items.map((item, index) => ({
                     rfqItemId: item.id,
                     description: item.name,
                     quantity: item.quantity,
                     unit: item.unit,
-                    unitPrice: item.unitPrice!,
+                    // Base plus margin. The entered price is what the goods
+                    // cost us and must not leave the building; what is frozen
+                    // here is what the client is charged.
+                    unitPrice: totals.sellingPrices[index]!,
                     lineTotal: totals.lineTotals[index]!,
                     commodityCode: item.product?.hsCode ?? null,
                     itemCode: item.product?.glexCode ?? null,

@@ -143,6 +143,7 @@ export default async function AdminPricingWorkspacePage({
                   rfq.pricing.otherCharges === null ? null : Number(rfq.pricing.otherCharges),
                 otherChargesLabel: rfq.pricing.otherChargesLabel,
                 vatRate: Number(rfq.pricing.vatRate),
+                marginRate: Number(rfq.pricing.marginRate),
                 incoterm: rfq.pricing.incoterm,
                 incotermPlace: rfq.pricing.incotermPlace,
                 paymentTerms: rfq.pricing.paymentTerms,

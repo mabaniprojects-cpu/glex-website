@@ -63,6 +63,12 @@ const pricingSchema = z.object({
   otherChargesLabel: z.string().trim().max(80).optional(),
   // A percentage, not a fraction. 0 is the common answer and a valid one.
   vatRate: z.coerce.number().min(0).max(100),
+  /**
+   * Margin as a percentage. Capped at 1000 rather than 100: a margin is a
+   * markup on cost, not a share of the price, so it may legitimately exceed
+   * a hundred per cent, and the cap exists only to stop a fat finger.
+   */
+  marginRate: z.coerce.number().min(0).max(1000),
   incoterm: z.union([z.literal(''), z.nativeEnum(Incoterm)]).optional(),
   incotermPlace: z.string().trim().max(120).optional(),
   paymentTerms: z.string().trim().max(300).optional(),
@@ -129,6 +135,7 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
           otherCharges: data.otherCharges,
           otherChargesLabel: data.otherChargesLabel || null,
           vatRate: data.vatRate,
+          marginRate: data.marginRate,
           incoterm: data.incoterm || null,
           incotermPlace: data.incotermPlace || null,
           paymentTerms: data.paymentTerms || null,
@@ -143,6 +150,7 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
           otherCharges: data.otherCharges,
           otherChargesLabel: data.otherChargesLabel || null,
           vatRate: data.vatRate,
+          marginRate: data.marginRate,
           incoterm: data.incoterm || null,
           incotermPlace: data.incotermPlace || null,
           paymentTerms: data.paymentTerms || null,

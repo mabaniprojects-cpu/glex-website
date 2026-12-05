@@ -5,6 +5,7 @@ import {
   formatUnitPrice,
   parseAmount,
   roundUnitPrice,
+  sellingUnitPrice,
 } from '@/lib/quotation-pricing'
 
 const NO_CHARGES = {
@@ -224,5 +225,91 @@ describe('formatUnitPrice', () => {
     // unit price column, two in the amount column.
     expect(formatUnitPrice(23.9449)).toBe('23.9449')
     expect(formatAmount(47889.8)).toBe('47,889.80')
+  })
+})
+
+/**
+ * The margin, checked against a real supplier offer.
+ *
+ * The figures below are Tabark Al-Momyza's quotation QT-12615722 of 1
+ * December 2026 — eight lines of armoured cable and lugs, SAR 63,883.00
+ * before VAT. That is what the goods cost GLEX, which is exactly what the
+ * pricing desk types in, so it is the right thing to test the margin on.
+ */
+const TABARK_COST = [
+  { quantity: 700, unitPrice: 76 }, // 4x35mm SWA, Jeddah
+  { quantity: 55, unitPrice: 107 }, // 4x50mm SWA, El Sewedy
+  { quantity: 55, unitPrice: 38 }, // 4x16mm SWA, Jeddah
+  { quantity: 42, unitPrice: 49 }, // lugs 500/16
+  { quantity: 8, unitPrice: 25 }, // lugs 300/16
+  { quantity: 12, unitPrice: 3.5 }, // lugs 50/10
+  { quantity: 156, unitPrice: 2.5 }, // lugs 35/10
+  { quantity: 12, unitPrice: 1.5 }, // lugs 16/10
+]
+
+describe('profit margin', () => {
+  it('reproduces the supplier subtotal when the margin is zero', () => {
+    const totals = computeTotals(TABARK_COST, { ...NO_CHARGES, marginRate: 0 })
+    expect(totals.goodsSubtotal).toBe(63_883)
+    expect(totals.baseSubtotal).toBe(63_883)
+    expect(totals.marginAmount).toBe(0)
+  })
+
+  it('leaves an offer untouched when no margin is given at all', () => {
+    // The guarantee behind the migration: a draft priced before the column
+    // existed must total exactly what it totalled yesterday.
+    const withoutField = computeTotals(TABARK_COST, NO_CHARGES)
+    const explicitZero = computeTotals(TABARK_COST, { ...NO_CHARGES, marginRate: 0 })
+    expect(withoutField.goodsSubtotal).toBe(explicitZero.goodsSubtotal)
+    expect(withoutField.total).toBe(explicitZero.total)
+  })
+
+  it('adds five per cent to the goods and nothing to the document', () => {
+    const totals = computeTotals(TABARK_COST, { ...NO_CHARGES, vatRate: 15, marginRate: 5 })
+    expect(totals.baseSubtotal).toBe(63_883)
+    expect(totals.goodsSubtotal).toBe(67_077.15)
+    expect(totals.marginAmount).toBe(3_194.15)
+    expect(totals.vatAmount).toBe(10_061.57)
+    expect(totals.total).toBe(77_138.72)
+  })
+
+  it('keeps the printed lines adding up to the printed subtotal', () => {
+    // The whole reason the margin goes on the unit price rather than the
+    // foot of the offer: the client checks the column with a calculator.
+    const totals = computeTotals(TABARK_COST, { ...NO_CHARGES, marginRate: 5 })
+    const summed = totals.lineTotals.reduce<number>((runningTotal, line) => runningTotal + (line ?? 0), 0)
+    expect(Number(summed.toFixed(2))).toBe(totals.goodsSubtotal)
+  })
+
+  it('needs the fourth decimal that a two-decimal price would have lost', () => {
+    // SAR 3.50 of lugs at 5% is 3.675 exactly. Rounded to 3.68 before the
+    // multiply, twelve of them come to 44.16 instead of 44.10.
+    expect(sellingUnitPrice(3.5, 5)).toBe(3.675)
+    const totals = computeTotals([{ quantity: 12, unitPrice: 3.5 }], {
+      ...NO_CHARGES,
+      marginRate: 5,
+    })
+    expect(totals.lineTotals[0]).toBe(44.1)
+    expect(totals.lineTotals[0]).not.toBe(44.16)
+  })
+
+  it('reports the selling price for each line, and nothing for an unpriced one', () => {
+    const totals = computeTotals(
+      [{ quantity: 700, unitPrice: 76 }, { quantity: 10, unitPrice: null }],
+      { ...NO_CHARGES, marginRate: 5 }
+    )
+    expect(totals.sellingPrices).toEqual([79.8, null])
+    expect(totals.lineTotals).toEqual([55_860, null])
+  })
+
+  it('rounds a selling price to the four places the column keeps', () => {
+    expect(sellingUnitPrice(23.9449, 5)).toBe(25.1421) // 25.142145 rounded
+    expect(sellingUnitPrice(100, 0)).toBe(100)
+    expect(sellingUnitPrice(100, 12.5)).toBe(112.5)
+  })
+
+  it('treats a margin above a hundred per cent as a markup, not a share', () => {
+    // A 100% margin doubles the cost; it does not make the price infinite.
+    expect(sellingUnitPrice(50, 100)).toBe(100)
   })
 })

@@ -490,7 +490,6 @@
     "description": "Enter a unit price for each line. Nothing here reaches the client until you issue the offer below.",
     "noItems": "This request has no line items to price.",
     "pricedCount": "{priced} of {total} lines priced",
-    "unitPrice": "Unit price",
     "unitPriceFor": "Unit price for {item}",
     "lineTotal": "Line total",
     "currency": "Currency",
@@ -538,7 +537,13 @@
     "clientEmailHint": "Where the offer will be sent. It can be added later.",
     "itemsHint": "What the client asked for. Prices come next, on the pricing page.",
     "createAndPrice": "Create and price",
-    "createAndPriceHint": "Saves the request and opens it for pricing. The client is not notified."
+    "createAndPriceHint": "Saves the request and opens it for pricing. The client is not notified.",
+    "costPrice": "Cost",
+    "sellingPrice": "Sell",
+    "marginRate": "Profit margin (%)",
+    "marginRateHint": "Added to each cost price. Never shown on the quotation.",
+    "costSubtotal": "Goods at cost",
+    "marginLine": "Margin {rate}%"
   },
   "tracking": {
     "title": "Shipment Tracking",
