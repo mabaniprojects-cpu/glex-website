@@ -165,6 +165,8 @@ const MARGIN = 50
 const PAGE_WIDTH = 595.28
 const PAGE_HEIGHT = 841.89
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2
+/** The letterhead mark, in points. 110pt is about 39mm on A4. */
+const LOGO_WIDTH = 110
 const FOOTER_Y = 795
 /** Nothing may be drawn below this without taking a new page first. */
 const CONTENT_BOTTOM = 742
@@ -317,7 +319,12 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   const headerTop = doc.y
 
   if (logo) {
-    doc.image(logo, place(MARGIN, 165), headerTop, { width: 165 })
+    // 110pt wide, about 39mm, which puts the mark at roughly a fifth of the
+    // content width. It was 165pt — 58mm, a third of the width and 71pt tall,
+    // filling almost the whole 76pt header band and reading as a letterhead
+    // for a brochure rather than for a commercial document. The seller block
+    // opposite it is what the reader needs first.
+    doc.image(logo, place(MARGIN, LOGO_WIDTH), headerTop, { width: LOGO_WIDTH })
   } else {
     drawText(doc, GLEX_COMPANY.brandName, {
       x: place(MARGIN, 300),
