@@ -39,6 +39,7 @@ export type PricingItem = {
   quantity: number
   unit: string
   unitLabel: string
+  itemCode: string | null
   specification: string | null
   brand: string | null
   unitPrice: number | null
@@ -185,10 +186,13 @@ export function RfqPricingPanel({
 
       {/* The table scrolls rather than squeezing the price column to nothing. */}
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[42rem] text-sm">
+        <table className="w-full min-w-[46rem] text-sm">
           <caption className="sr-only">{t('title')}</caption>
           <thead>
             <tr className="text-foreground-muted border-border-subtle border-b text-start text-xs uppercase">
+              <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                {t('itemCode')}
+              </th>
               <th scope="col" className="py-2 pe-3 text-start font-semibold">
                 {rfqT('itemName')}
               </th>
@@ -215,6 +219,9 @@ export function RfqPricingPanel({
               const selling = totals.sellingPrices[index]
               return (
                 <tr key={item.id} className="border-border-subtle border-b align-middle">
+                  <td className="text-foreground-muted py-3 pe-3 text-xs tabular-nums">
+                    {item.itemCode ?? '—'}
+                  </td>
                   <td className="py-3 pe-3">
                     <span className="font-medium">{item.name}</span>
                     {item.specification || item.brand ? (

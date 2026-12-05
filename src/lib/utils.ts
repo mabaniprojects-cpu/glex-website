@@ -149,3 +149,18 @@ export function rfqClientName(
     rfq.organization?.name || rfq.guestCompany || rfq.createdBy?.name || rfq.guestName || fallback
   )
 }
+
+/**
+ * The code printed in a quotation's ITEM CODE column.
+ *
+ * A line typed by the desk wins over the catalogue: a free-text line has no
+ * product behind it, and a desk that overrode a catalogue code meant to.
+ * Falsy rather than nullish, because an emptied input arrives as `''`, which
+ * means "no code" and must not beat the product's.
+ */
+export function quotationItemCode(
+  item: { itemCode?: string | null; product?: { glexCode?: string | null } | null },
+  fallback: string | null = null
+): string | null {
+  return item.itemCode || item.product?.glexCode || fallback
+}

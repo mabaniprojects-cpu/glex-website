@@ -943,7 +943,12 @@ export async function getRfqForPricing(reference: string) {
       createdBy: { select: { name: true, email: true } },
       guestCompany: true,
       guestName: true,
-      items: { orderBy: { sortOrder: 'asc' } },
+      // The catalogue code the pricing desk sees beside each line. A
+      // free-text line has no product, which is why RFQItem.itemCode exists.
+      items: {
+        orderBy: { sortOrder: 'asc' },
+        include: { product: { select: { glexCode: true } } },
+      },
       pricing: true,
       quotations: {
         orderBy: { version: 'desc' },

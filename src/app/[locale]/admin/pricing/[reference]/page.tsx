@@ -12,7 +12,7 @@ import { routing } from '@/i18n/routing'
 import { getRfqForPricing } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
 import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
-import { formatDate, rfqClientName } from '@/lib/utils'
+import { formatDate, quotationItemCode, rfqClientName } from '@/lib/utils'
 
 /**
  * Where a quotation is built: one request, full width.
@@ -126,6 +126,7 @@ export default async function AdminPricingWorkspacePage({
           quantity: Number(item.quantity),
           unit: item.unit,
           unitLabel: units(item.unit),
+          itemCode: quotationItemCode(item),
           specification: item.specification,
           brand: item.brand,
           unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),

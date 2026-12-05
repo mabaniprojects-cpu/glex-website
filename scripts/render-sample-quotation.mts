@@ -33,17 +33,25 @@ const totals = computeTotals(lines, {
 })
 
 const descriptions = [
-  { description: 'Steel Rebar', detail: 'Grade B500B, 12 mm — Saudi origin', unit: 'Ton' },
+  {
+    description: 'Steel Rebar',
+    detail: 'Grade B500B, 12 mm — Saudi origin',
+    unit: 'Ton',
+    itemCode: 'REB012000-STB',
+    commodityCode: '7214.20',
+  },
   {
     description: 'Portland Cement OPC 42.5N',
     detail: 'Bagged, 50 kg, shrink-wrapped on pallets',
     unit: 'Ton',
+    itemCode: 'CEM425000-OPC',
   },
   {
     description:
       'Ceramic Floor Tile, 600 x 600 mm, rectified porcelain, matt finish, grade AA — a deliberately long description, to prove the row grows instead of overlapping the column beside it',
     detail: null,
     unit: 'Square metre',
+    itemCode: 'TIL600600-POR',
   },
 ]
 

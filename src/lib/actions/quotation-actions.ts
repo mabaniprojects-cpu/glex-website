@@ -10,7 +10,7 @@ import { attachGeneratedQuotationPdf } from '@/lib/quotation-document'
 import { computeTotals } from '@/lib/quotation-pricing'
 import { can } from '@/lib/rbac'
 import { nextReference, REFERENCE_SCOPES } from '@/lib/references'
-import { fromDateTimeLocalInput } from '@/lib/utils'
+import { fromDateTimeLocalInput, quotationItemCode } from '@/lib/utils'
 
 /**
  * The staff side of an RFQ conversation: issuing quotations and replying to
@@ -74,6 +74,7 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           brand: true,
           specification: true,
           unitPrice: true,
+          itemCode: true,
           sortOrder: true,
           // Read so the codes can be FROZEN onto the quotation line below.
           product: { select: { hsCode: true, glexCode: true } },
@@ -197,7 +198,7 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
                     unitPrice: totals.sellingPrices[index]!,
                     lineTotal: totals.lineTotals[index]!,
                     commodityCode: item.product?.hsCode ?? null,
-                    itemCode: item.product?.glexCode ?? null,
+                    itemCode: quotationItemCode(item),
                     sortOrder: item.sortOrder,
                   })),
                 },

@@ -1114,6 +1114,13 @@ model RFQItem {
   quantity      Decimal       @db.Decimal(14, 3)
   unit          UnitOfMeasure
   brand         String?
+  /// The code printed in the quotation's ITEM CODE column. A catalogue line
+  /// needs none — it falls back to Product.glexCode at issue — but a
+  /// free-text line has no product behind it, and a quotation that prints a
+  /// blank code against a priced line looks unfinished to the buyer.
+  /// Free-form on purpose: supplier codes in this trade have no shared
+  /// format (FC0076, SEW.4X50.SWA, 09857 all appear on one offer).
+  itemCode      String?
   specification String?       @db.Text
   notes         String?       @db.Text
   sortOrder     Int           @default(0)

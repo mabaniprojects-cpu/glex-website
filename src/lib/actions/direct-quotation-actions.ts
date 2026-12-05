@@ -124,6 +124,10 @@ export async function createDirectQuotation(
               quantity: item.quantity,
               unit: item.unit,
               brand: item.brand || null,
+              // Left null on a catalogue line so the code resolves from the
+              // product at issue, and keeps resolving if the catalogue is
+              // recoded before the offer goes out.
+              itemCode: item.itemCode?.trim() || null,
               specification: item.specification || null,
               sortOrder: index,
             })),

@@ -174,13 +174,20 @@ const CONTENT_BOTTOM = 742
 /** Column widths, in logical order. Sums to 495.28. */
 const COL = {
   item: 18,
-  description: 190.28,
-  quantity: 50,
+  // The catalogue code gets its own column rather than sitting under the
+  // description: buyers read it back to us on their purchase order, and
+  // every supplier quotation we receive puts it second, after the line
+  // number. A 13-character code is the longest the catalogue generates;
+  // CEM425000-OPC measures 64.5pt at 8pt Helvetica, so 72 (66 usable after
+  // padding) clears it. At 64 it wrapped onto a second line.
+  code: 72,
+  description: 131.28,
+  quantity: 44,
   // Wide enough for "Square meter" and "Cubic meter" on one line. At 65 the
   // longest unit label wrapped, putting "meter" on a line of its own.
   unit: 72,
-  unitPrice: 80,
-  amount: 85,
+  unitPrice: 78,
+  amount: 80,
 }
 
 type Doc = InstanceType<typeof PDFDocument>
@@ -878,6 +885,8 @@ function tableHeader(ctx: Ctx): void {
   let x = MARGIN
   head(t('colItem'), x, COL.item, 'start', 4)
   x += COL.item
+  head(t('colItemCode'), x, COL.code, 'start')
+  x += COL.code
   head(t('colDescription'), x, COL.description, 'start')
   x += COL.description
   head(t('colQuantity'), x, COL.quantity, 'end')
@@ -907,6 +916,19 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
   })
   x += COL.item
 
+  // Inked rather than muted, unlike the codes below: this is the field a
+  // buyer copies onto their purchase order, so it has to read as content.
+  const codeBottom = drawText(doc, line.itemCode ?? '', {
+    x: place(x, COL.code - 6),
+    y: top,
+    width: COL.code - 6,
+    align: 'start',
+    rtl,
+    size: 8,
+    color: INK,
+  })
+  x += COL.code
+
   let descriptionBottom = drawText(doc, line.description, {
     x: place(x, COL.description - 8),
     y: top,
@@ -920,7 +942,6 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
   // The codes a customs broker and a buyer's purchasing system need, under
   // the words a human reads.
   const detail = [
-    line.itemCode,
     line.commodityCode ? t('commodityCode', { code: line.commodityCode }) : null,
     line.detail,
   ]
@@ -938,7 +959,7 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
       color: MUTED,
     })
   }
-  const rowBottom = Math.max(descriptionBottom, top + 13)
+  const rowBottom = Math.max(descriptionBottom, codeBottom, top + 13)
 
   x += COL.description
   const cell = (text: string, width: number, align: 'start' | 'end', offset = 0) => {
@@ -966,4 +987,4 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
 }
 
 /** Exported for the layout test: the page the footer must never be drawn over. */
-export const LAYOUT = { PAGE_HEIGHT, FOOTER_Y, CONTENT_BOTTOM, COL }
+export const LAYOUT = { PAGE_HEIGHT, FOOTER_Y, CONTENT_BOTTOM, CONTENT_WIDTH, COL }

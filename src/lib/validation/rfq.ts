@@ -119,7 +119,17 @@ export const UNIT_OPTIONS = [
  */
 export const directQuotationSchema = z
   .object({
-    items: z.array(rfqItemSchema).min(1, 'atLeastOneItem').max(100),
+    // rfqItemSchema is shared with the PUBLIC request form, where a code of
+    // ours would mean nothing to the client typing it. The code is extended
+    // on only here, where a staff member is raising the offer.
+    items: z
+      .array(
+        rfqItemSchema.extend({
+          itemCode: z.string().trim().max(60).optional().or(z.literal('')),
+        })
+      )
+      .min(1, 'atLeastOneItem')
+      .max(100),
 
     /** An existing client organization, or `""` for somebody new. */
     organizationId: z.union([z.string().uuid(), z.literal('')]).optional(),

@@ -67,7 +67,7 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
       requiredDeliveryDate: '',
       projectName: '',
       notes: '',
-      items: [{ name: '', quantity: 1, unit: 'PIECE', brand: '', specification: '' }],
+      items: [{ name: '', quantity: 1, unit: 'PIECE', itemCode: '', brand: '', specification: '' }],
     },
   })
 
@@ -201,6 +201,11 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
                 </div>
 
                 <Field className="sm:col-span-2">
+                  <FieldLabel>{t('itemCode')}</FieldLabel>
+                  <FieldInput dir="ltr" {...register(`items.${index}.itemCode` as const)} />
+                </Field>
+
+                <Field className="sm:col-span-2">
                   <FieldLabel>{rfqT('preferredBrands')}</FieldLabel>
                   <FieldInput {...register(`items.${index}.brand` as const)} />
                 </Field>
@@ -219,7 +224,7 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
             type="button"
             variant="outline"
             onClick={() =>
-              append({ name: '', quantity: 1, unit: 'PIECE', brand: '', specification: '' })
+              append({ name: '', quantity: 1, unit: 'PIECE', itemCode: '', brand: '', specification: '' })
             }
           >
             <Plus className="size-4" aria-hidden="true" />
