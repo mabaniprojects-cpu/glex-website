@@ -119,3 +119,33 @@ export function fromDateTimeLocalInput(
 
   return new Date(asUtc.getTime() - zoneOffset(asUtc, timeZone))
 }
+
+/**
+ * Who an RFQ is from, for a list with one column for it.
+ *
+ * Four fields can carry the answer and never more than two are set: a
+ * signed-in client has an organization and a user, a guest has whatever they
+ * typed into the public form. Companies come first because the column names
+ * the client rather than the person, but a person's name beats nothing.
+ *
+ * It is a function rather than four chained fallbacks at each call site
+ * because the chains drifted. One list omitted both guest fields and another
+ * omitted `guestName`, and since almost every guest gives a name and no
+ * company, both showed an em dash for all but a handful of requests.
+ *
+ * Falsy rather than nullish coalescing: the public form can submit an empty
+ * string for a company, which should fall through the same as a missing one.
+ */
+export function rfqClientName(
+  rfq: {
+    organization?: { name: string } | null
+    createdBy?: { name: string | null } | null
+    guestCompany?: string | null
+    guestName?: string | null
+  },
+  fallback = '—'
+): string {
+  return (
+    rfq.organization?.name || rfq.guestCompany || rfq.createdBy?.name || rfq.guestName || fallback
+  )
+}

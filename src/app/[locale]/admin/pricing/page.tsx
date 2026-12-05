@@ -10,7 +10,7 @@ import { listPricingQueue } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
 import { buildPageHref, pageCount, pageWindow } from '@/lib/pagination'
 import { formatAmount } from '@/lib/quotation-pricing'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, rfqClientName } from '@/lib/utils'
 
 /**
  * The pricing desk's queue: what is waiting to be quoted, and what has gone.
@@ -45,9 +45,6 @@ export default async function AdminPricingPage({
   const issued = rawParams.view === 'issued'
 
   const { items, total } = await listPricingQueue({ take, skip, issued })
-
-  const clientName = (row: (typeof items)[number]) =>
-    row.organization?.name ?? row.guestCompany ?? row.guestName ?? row.createdBy?.name ?? '—'
 
   return (
     <div>
@@ -122,7 +119,7 @@ export default async function AdminPricingPage({
                         {row.reference}
                       </Link>
                     </td>
-                    <td className="py-3 pe-4">{clientName(row)}</td>
+                    <td className="py-3 pe-4">{rfqClientName(row)}</td>
                     <td className="py-3 pe-4">
                       {[row.destinationCountry, row.incoterm].filter(Boolean).join(' · ')}
                     </td>
@@ -171,7 +168,7 @@ export default async function AdminPricingPage({
                 <dl className="mt-3 space-y-1 text-sm">
                   <div className="flex gap-2">
                     <dt className="text-glex-green-800/60">{admin('nav.clients')}:</dt>
-                    <dd className="font-medium">{clientName(row)}</dd>
+                    <dd className="font-medium">{rfqClientName(row)}</dd>
                   </div>
                   <div className="flex gap-2">
                     <dt className="text-glex-green-800/60">{rfqT('destination')}:</dt>

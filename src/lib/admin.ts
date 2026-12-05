@@ -125,6 +125,10 @@ export async function listAllRfqs({
         technicalDueAt: true,
         organization: { select: { name: true } },
         createdBy: { select: { name: true } },
+        // A guest RFQ carries its requester on the row itself. Without these
+        // the client column has nothing to show for one.
+        guestCompany: true,
+        guestName: true,
         assignee: { select: { id: true, name: true } },
         _count: { select: { items: true } },
       },
@@ -817,6 +821,7 @@ export async function listQuotationsForAdmin({
             organization: { select: { name: true } },
             createdBy: { select: { name: true } },
             guestCompany: true,
+            guestName: true,
             // The agreed figures, so finance can reconcile without opening
             // every file: goods from procurement, freight from logistics.
             workflowEntries: {

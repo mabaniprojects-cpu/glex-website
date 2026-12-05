@@ -12,7 +12,7 @@ import { routing } from '@/i18n/routing'
 import { getRfqForPricing } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
 import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
-import { formatDate } from '@/lib/utils'
+import { formatDate, rfqClientName } from '@/lib/utils'
 
 /**
  * Where a quotation is built: one request, full width.
@@ -60,8 +60,7 @@ export default async function AdminPricingWorkspacePage({
       ? rfq.pricing.currency
       : null
 
-  const clientName =
-    rfq.organization?.name ?? rfq.guestCompany ?? rfq.guestName ?? rfq.createdBy?.name ?? '—'
+  const clientName = rfqClientName(rfq)
 
   return (
     <div className="space-y-8">

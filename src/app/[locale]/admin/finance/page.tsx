@@ -11,7 +11,7 @@ import { listQuotationsForAdmin } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
 import { buildPageHref, pageCount, pageWindow } from '@/lib/pagination'
 import { can } from '@/lib/rbac'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, rfqClientName } from '@/lib/utils'
 
 /**
  * The finance view: every quotation the company has sent, and its settlement.
@@ -86,7 +86,7 @@ export default async function AdminFinancePage({
             const goods = row.rfq.workflowEntries.find((entry) => entry.track === 'PROCUREMENT')
             const freight = row.rfq.workflowEntries.find((entry) => entry.track === 'SHIPPING')
             const client =
-              row.rfq.organization?.name ?? row.rfq.createdBy?.name ?? row.rfq.guestCompany ?? '—'
+              rfqClientName(row.rfq)
 
             return (
               <li key={row.id} className="border-border-subtle rounded-xl border p-5">

@@ -13,7 +13,7 @@ import { listAllRfqs } from '@/lib/admin'
 import { buildPageHref, pageCount, pageWindow } from '@/lib/pagination'
 import { isWaitingOn, WORKFLOW_STAGES } from '@/lib/rfq-workflow'
 import { worksTheWorkflow } from '@/lib/rbac'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, rfqClientName } from '@/lib/utils'
 
 export const metadata: Metadata = { robots: { index: false, follow: false } }
 
@@ -152,7 +152,7 @@ export default async function AdminRfqsPage({
                     </td>
                     <td className="py-3 pe-4">{row.destinationCountry}</td>
                     <td className="py-3 pe-4">
-                      {row.organization?.name ?? row.createdBy?.name ?? '—'}
+                      {rfqClientName(row)}
                     </td>
                     <td className="py-3 pe-4">{row.assignee?.name ?? admin('unassigned')}</td>
                     <td className="py-3">
