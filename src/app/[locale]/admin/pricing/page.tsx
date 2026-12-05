@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import type { Metadata } from 'next'
 import { hasLocale } from 'next-intl'
 import { getTranslations, setRequestLocale } from 'next-intl/server'
@@ -48,8 +49,23 @@ export default async function AdminPricingPage({
 
   return (
     <div>
-      <h1 className="text-2xl font-bold sm:text-3xl">{admin('nav.pricing')}</h1>
-      <p className="text-glex-green-800/70 mt-2">{t('queueIntro')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold sm:text-3xl">{admin('nav.pricing')}</h1>
+          <p className="text-glex-green-800/70 mt-2">{t('queueIntro')}</p>
+        </div>
+
+        {/* Not every offer answers a request from the website. A client who
+            telephones still needs one, and should not need a staff member to
+            fill in the public form on their behalf first. */}
+        <Link
+          href="/admin/pricing/new"
+          className="bg-glex-green-600 hover:bg-glex-green-700 inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white transition-colors"
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          {t('newQuotation')}
+        </Link>
+      </div>
 
       <nav aria-label={admin('nav.pricing')} className="mt-5 flex flex-wrap gap-2">
         {([false, true] as const).map((option) => (

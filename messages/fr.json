@@ -528,7 +528,17 @@
     "queueIssued": "Offre envoyée",
     "queueEmpty": "Aucune demande en attente de prix.",
     "openPricing": "Chiffrer cette demande",
-    "openRequest": "Ouvrir la demande complète"
+    "openRequest": "Ouvrir la demande complète",
+    "newQuotation": "Nouveau devis",
+    "newQuotationIntro": "Pour un client qui n'a pas envoyé de demande via le site — un appel, un courriel, une rencontre. Notez ce qu'il demande et chiffrez-le aussitôt. La demande est enregistrée comme toute autre : le document, la vue financière et l'expédition fonctionnent à l'identique.",
+    "existingClient": "Client enregistré",
+    "newClient": "— nouveau client —",
+    "newClientHint": "Choisissez un client déjà enregistré, ou saisissez les coordonnées d'un nouveau. Rien de tout cela ne lui est envoyé.",
+    "clientRequired": "Indiquez le client : choisissez-en un enregistré, ou saisissez une société ou un contact.",
+    "clientEmailHint": "Où le devis sera envoyé. Peut être renseigné plus tard.",
+    "itemsHint": "Ce que le client a demandé. Les prix viennent ensuite, sur la page de tarification.",
+    "createAndPrice": "Créer et chiffrer",
+    "createAndPriceHint": "Enregistre la demande et l'ouvre pour chiffrage. Le client n'est pas averti."
   },
   "tracking": {
     "title": "Suivi des expéditions",

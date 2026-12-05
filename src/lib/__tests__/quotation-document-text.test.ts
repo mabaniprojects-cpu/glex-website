@@ -76,6 +76,9 @@ describe('pricing message keys', () => {
     // built. Pricing wording lives here now, so the check has to look here.
     'app/[locale]/admin/pricing/page.tsx',
     'app/[locale]/admin/pricing/[reference]/page.tsx',
+    // Raising a quotation with no request behind it.
+    'app/[locale]/admin/pricing/new/page.tsx',
+    'components/admin/direct-quotation-form.tsx',
   ]
 
   it.each(COMPONENTS)('%s asks only for keys that exist', (relative) => {

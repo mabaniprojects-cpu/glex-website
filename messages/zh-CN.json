@@ -528,7 +528,17 @@
     "queueIssued": "报价已发出",
     "queueEmpty": "目前没有等待报价的询价。",
     "openPricing": "为该询价报价",
-    "openRequest": "打开完整询价"
+    "openRequest": "打开完整询价",
+    "newQuotation": "新建报价",
+    "newQuotationIntro": "适用于未通过网站提交询价的客户——来电、邮件或当面洽谈。记录客户所需并立即报价。系统会将其存为普通询价，因此报价单、财务视图与发运流程均照常运作。",
+    "existingClient": "已有客户",
+    "newClient": "— 新客户 —",
+    "newClientHint": "选择已有客户，或填写新客户的资料。此处内容不会发送给客户。",
+    "clientRequired": "请指明客户：选择已有客户，或填写公司名称或联系人。",
+    "clientEmailHint": "报价单的发送地址，可稍后补充。",
+    "itemsHint": "客户所需的货品。价格将在报价页面填写。",
+    "createAndPrice": "创建并报价",
+    "createAndPriceHint": "保存该询价并进入报价页面。不会通知客户。"
   },
   "tracking": {
     "title": "货运追踪",

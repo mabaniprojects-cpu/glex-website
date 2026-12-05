@@ -528,7 +528,17 @@
     "queueIssued": "Angebot versandt",
     "queueEmpty": "Es wartet keine Anfrage auf einen Preis.",
     "openPricing": "Diese Anfrage bepreisen",
-    "openRequest": "Vollständige Anfrage öffnen"
+    "openRequest": "Vollständige Anfrage öffnen",
+    "newQuotation": "Neues Angebot",
+    "newQuotationIntro": "Für einen Kunden, der keine Anfrage über die Website gesendet hat — ein Anruf, eine E-Mail, ein Gespräch. Halten Sie fest, was er wünscht, und bepreisen Sie es sofort. Es wird wie jede andere Anfrage abgelegt, sodass Dokument, Finanzübersicht und Sendung unverändert funktionieren.",
+    "existingClient": "Erfasster Kunde",
+    "newClient": "— neuer Kunde —",
+    "newClientHint": "Wählen Sie einen bereits erfassten Kunden oder geben Sie die Daten eines neuen ein. Nichts davon wird an ihn gesendet.",
+    "clientRequired": "Benennen Sie den Kunden: einen erfassten auswählen oder Firma bzw. Ansprechpartner eingeben.",
+    "clientEmailHint": "Wohin das Angebot geht. Kann später ergänzt werden.",
+    "itemsHint": "Was der Kunde angefragt hat. Die Preise folgen auf der Preisseite.",
+    "createAndPrice": "Anlegen und bepreisen",
+    "createAndPriceHint": "Speichert die Anfrage und öffnet sie zur Bepreisung. Der Kunde wird nicht benachrichtigt."
   },
   "tracking": {
     "title": "Sendungsverfolgung",

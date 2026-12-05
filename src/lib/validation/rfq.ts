@@ -104,3 +104,46 @@ export const UNIT_OPTIONS = [
   UnitOfMeasure.SET,
   UnitOfMeasure.CONTAINER,
 ] as const
+
+/**
+ * A quotation raised by sales with no request behind it.
+ *
+ * A client telephones, or emails, or walks in. There is no RFQ because they
+ * never used the website, but the offer still has to be built from a list of
+ * goods going to a place — so this records the request the way the public
+ * form would have, and pricing proceeds exactly as it does for any other.
+ *
+ * The client is either one already on file or one typed in here. Both are
+ * allowed and the server enforces that at least one of them identifies
+ * somebody, since an offer addressed to nobody cannot be sent.
+ */
+export const directQuotationSchema = z
+  .object({
+    items: z.array(rfqItemSchema).min(1, 'atLeastOneItem').max(100),
+
+    /** An existing client organization, or `""` for somebody new. */
+    organizationId: z.union([z.string().uuid(), z.literal('')]).optional(),
+    clientCompany: z.string().trim().max(160).optional().or(z.literal('')),
+    clientName: z.string().trim().max(120).optional().or(z.literal('')),
+    clientEmail: z.string().trim().email().max(200).optional().or(z.literal('')),
+    clientPhone: z.string().trim().max(40).optional().or(z.literal('')),
+
+    destinationCountry: z.string().trim().min(2).max(80),
+    destinationCity: z.string().trim().max(80).optional().or(z.literal('')),
+    destinationPort: z.string().trim().max(120).optional().or(z.literal('')),
+    incoterm: z.union([z.nativeEnum(Incoterm), z.literal('')]).optional(),
+    requiredDeliveryDate: z
+      .string()
+      .optional()
+      .or(z.literal(''))
+      .refine((value) => !value || !Number.isNaN(Date.parse(value)), { message: 'invalidDate' }),
+
+    projectName: z.string().trim().max(200).optional().or(z.literal('')),
+    notes: z.string().trim().max(4000).optional().or(z.literal('')),
+  })
+  .refine((data) => Boolean(data.organizationId || data.clientCompany || data.clientName), {
+    message: 'clientRequired',
+    path: ['clientCompany'],
+  })
+
+export type DirectQuotationInput = z.infer<typeof directQuotationSchema>

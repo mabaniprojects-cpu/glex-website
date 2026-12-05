@@ -528,7 +528,17 @@
     "queueIssued": "Offer sent",
     "queueEmpty": "Nothing is waiting to be priced.",
     "openPricing": "Price this request",
-    "openRequest": "Open the full request"
+    "openRequest": "Open the full request",
+    "newQuotation": "New quotation",
+    "newQuotationIntro": "For a client who did not send a request through the website — a call, an email, a meeting. Record what they asked for and price it straight away. It is filed as a request like any other, so the document, the finance view and the shipment all work the same.",
+    "existingClient": "Client on file",
+    "newClient": "— someone new —",
+    "newClientHint": "Choose a client already on file, or type the details of a new one. Nothing here is sent to them.",
+    "clientRequired": "Name the client: choose one on file, or type a company or contact.",
+    "clientEmailHint": "Where the offer will be sent. It can be added later.",
+    "itemsHint": "What the client asked for. Prices come next, on the pricing page.",
+    "createAndPrice": "Create and price",
+    "createAndPriceHint": "Saves the request and opens it for pricing. The client is not notified."
   },
   "tracking": {
     "title": "Shipment Tracking",

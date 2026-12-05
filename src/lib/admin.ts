@@ -963,3 +963,20 @@ export async function getRfqForPricing(reference: string) {
     },
   })
 }
+
+/**
+ * Client organizations, for picking one when raising a direct quotation.
+ *
+ * Unpaginated by design: it fills a `<select>`, and a list long enough to
+ * need paging would need a search box instead, which is a different control.
+ * Capped so that a database with thousands of clients degrades into a long
+ * list rather than a slow page.
+ */
+export async function listClientOrganizations() {
+  return db.organization.findMany({
+    where: { deletedAt: null, type: OrganizationType.CLIENT },
+    orderBy: { name: 'asc' },
+    take: 500,
+    select: { id: true, name: true, country: true, city: true },
+  })
+}
