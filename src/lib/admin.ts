@@ -833,3 +833,128 @@ export async function listQuotationsForAdmin({
 
   return { items, total }
 }
+
+/**
+ * The pricing desk's own queue.
+ *
+ * Pricing used to be a panel in the margin of the RFQ page, which answered
+ * "what does this one cost?" but never "what is waiting to be priced?". That
+ * second question is the whole job, so it gets its own list.
+ *
+ * The split is by whether an offer has actually left the building — a sent
+ * quotation — rather than by how complete the draft looks. A draft is a
+ * working document and may sit half-finished for days; `sentAt` is the fact.
+ */
+export async function listPricingQueue({
+  take = 30,
+  skip = 0,
+  issued = false,
+}: { take?: number; skip?: number; issued?: boolean } = {}) {
+  const where: Prisma.RFQWhereInput = {
+    deletedAt: null,
+    // A draft the client never submitted is not ours to price, and a dead
+    // request should not sit in a queue forever. Anything already quoted
+    // reaches the issued view through the clause below whatever its status.
+    status: { notIn: ['DRAFT', 'REJECTED', 'EXPIRED', 'CANCELLED'] },
+    quotations: issued ? { some: { sentAt: { not: null } } } : { none: { sentAt: { not: null } } },
+  }
+
+  const [rows, total] = await Promise.all([
+    db.rFQ.findMany({
+      where,
+      // Oldest first while waiting: the queue is work to get through, and the
+      // request that has waited longest is the one that needs doing. Issued
+      // offers read newest first, because that list is a record, not a queue.
+      orderBy: issued
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      take,
+      skip,
+      select: {
+        id: true,
+        reference: true,
+        status: true,
+        createdAt: true,
+        submittedAt: true,
+        destinationCountry: true,
+        incoterm: true,
+        organization: { select: { name: true } },
+        createdBy: { select: { name: true } },
+        guestCompany: true,
+        guestName: true,
+        // Priced-so-far is counted here rather than in SQL: Prisma cannot
+        // compare a row against its own siblings, and an RFQ holds a handful
+        // of items, not thousands.
+        items: { select: { id: true, unitPrice: true } },
+        pricing: { select: { currency: true, updatedAt: true } },
+        quotations: {
+          where: { sentAt: { not: null } },
+          orderBy: { version: 'desc' },
+          take: 1,
+          select: {
+            reference: true,
+            version: true,
+            sentAt: true,
+            currency: true,
+            totalAmount: true,
+          },
+        },
+      },
+    }),
+    db.rFQ.count({ where }),
+  ])
+
+  const items = rows.map(({ items: lines, quotations, ...rfq }) => ({
+    ...rfq,
+    totalLines: lines.length,
+    pricedLines: lines.filter((line) => line.unitPrice !== null).length,
+    latestQuotation: quotations[0] ?? null,
+  }))
+
+  return { items, total }
+}
+
+/**
+ * One request, loaded for the pricing workspace.
+ *
+ * Deliberately narrower than `getRfqForAdmin`: the pricing page has no use for
+ * the message thread, the activity log or the workflow entries, and loading
+ * them would make the heaviest page in the admin the one staff open most.
+ */
+export async function getRfqForPricing(reference: string) {
+  return db.rFQ.findFirst({
+    where: { reference, deletedAt: null },
+    select: {
+      id: true,
+      reference: true,
+      status: true,
+      incoterm: true,
+      destinationCity: true,
+      destinationCountry: true,
+      submittedAt: true,
+      createdAt: true,
+      requiredDeliveryDate: true,
+      organization: { select: { name: true } },
+      createdBy: { select: { name: true, email: true } },
+      guestCompany: true,
+      guestName: true,
+      items: { orderBy: { sortOrder: 'asc' } },
+      pricing: true,
+      quotations: {
+        orderBy: { version: 'desc' },
+        select: {
+          id: true,
+          reference: true,
+          version: true,
+          currency: true,
+          totalAmount: true,
+          sentAt: true,
+          validUntil: true,
+          incoterm: true,
+          incotermPlace: true,
+          fileId: true,
+        },
+      },
+    },
+  })
+}

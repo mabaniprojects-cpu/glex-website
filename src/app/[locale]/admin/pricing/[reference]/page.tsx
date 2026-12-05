@@ -1,0 +1,233 @@
+import { Download } from 'lucide-react'
+import type { Metadata } from 'next'
+import { hasLocale } from 'next-intl'
+import { getTranslations, setRequestLocale } from 'next-intl/server'
+import { notFound } from 'next/navigation'
+import { QuotationDocumentButton } from '@/components/admin/quotation-document-button'
+import { RfqPricingPanel } from '@/components/admin/rfq-pricing-panel'
+import { IssueQuotationForm } from '@/components/admin/rfq-quotation-controls'
+import { RfqStatusBadge } from '@/components/dashboard/status-badge'
+import { Link } from '@/i18n/navigation'
+import { routing } from '@/i18n/routing'
+import { getRfqForPricing } from '@/lib/admin'
+import { requirePermission } from '@/lib/auth-guards'
+import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
+import { formatDate } from '@/lib/utils'
+
+/**
+ * Where a quotation is built: one request, full width.
+ *
+ * Everything on this page is internal. Nothing typed here reaches the client
+ * until an offer is issued by the form at the foot of it, and an issued offer
+ * then appears under Quotations, which is the finance view.
+ */
+
+export const metadata: Metadata = { robots: { index: false, follow: false } }
+
+export default async function AdminPricingWorkspacePage({
+  params,
+}: {
+  params: Promise<{ locale: string; reference: string }>
+}) {
+  const { locale, reference } = await params
+  if (!hasLocale(routing.locales, locale)) notFound()
+  setRequestLocale(locale)
+
+  await requirePermission('rfq:quote')
+
+  const rfq = await getRfqForPricing(reference)
+  if (!rfq) notFound()
+
+  const t = await getTranslations('rfq')
+  const admin = await getTranslations('admin')
+  const units = await getTranslations('units')
+  const pricing = await getTranslations('pricing')
+
+  /**
+   * Whether the saved draft is a complete offer — computed with the same
+   * module the panel and the server use, so the note on the issue form cannot
+   * promise a document the action will then decline to build.
+   */
+  const pricedCurrency =
+    rfq.pricing &&
+    computeTotals(
+      rfq.items.map((item) => ({
+        quantity: Number(item.quantity),
+        unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),
+      })),
+      { freightAmount: null, insuranceAmount: null, otherCharges: null, vatRate: 0 }
+    ).isComplete
+      ? rfq.pricing.currency
+      : null
+
+  const clientName =
+    rfq.organization?.name ?? rfq.guestCompany ?? rfq.guestName ?? rfq.createdBy?.name ?? '—'
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <Link
+          href="/admin/pricing"
+          className="text-glex-green-700 text-sm underline-offset-4 hover:underline"
+        >
+          ← {admin('nav.pricing')}
+        </Link>
+
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <h1 className="font-mono text-2xl font-bold sm:text-3xl" dir="ltr">
+            {rfq.reference}
+          </h1>
+          <RfqStatusBadge status={rfq.status} label={t(`status.${rfq.status}`)} />
+        </div>
+
+        {/* The facts the price depends on, so they need not be remembered from
+            the request page: who it is for, where it goes, and by when. */}
+        <dl className="border-border-subtle mt-5 grid gap-x-8 gap-y-3 rounded-xl border p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-glex-green-800/60">{admin('nav.clients')}</dt>
+            <dd className="mt-0.5 font-medium">{clientName}</dd>
+          </div>
+          <div>
+            <dt className="text-glex-green-800/60">{t('destination')}</dt>
+            <dd className="mt-0.5 font-medium">
+              {[rfq.destinationCity, rfq.destinationCountry].filter(Boolean).join(', ')}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-glex-green-800/60">{t('incoterm')}</dt>
+            <dd className="mt-0.5 font-medium" dir="ltr">
+              {rfq.incoterm ?? '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-glex-green-800/60">{t('deliveryDate')}</dt>
+            <dd className="mt-0.5 font-medium">
+              {rfq.requiredDeliveryDate
+                ? formatDate(rfq.requiredDeliveryDate, locale, { dateStyle: 'medium' })
+                : '—'}
+            </dd>
+          </div>
+        </dl>
+
+        <Link
+          href={`/admin/rfqs/${rfq.reference}` as Parameters<typeof Link>[0]['href']}
+          className="text-glex-green-700 mt-3 inline-block text-sm underline-offset-4 hover:underline"
+        >
+          {pricing('openRequest')} →
+        </Link>
+      </div>
+
+      <RfqPricingPanel
+        reference={rfq.reference}
+        requestedIncoterm={rfq.incoterm}
+        items={rfq.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          // Prisma Decimals cannot cross into a client component.
+          quantity: Number(item.quantity),
+          unit: item.unit,
+          unitLabel: units(item.unit),
+          specification: item.specification,
+          brand: item.brand,
+          unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),
+        }))}
+        draft={
+          rfq.pricing
+            ? {
+                currency: rfq.pricing.currency,
+                documentLanguage: rfq.pricing.documentLanguage,
+                freightAmount:
+                  rfq.pricing.freightAmount === null ? null : Number(rfq.pricing.freightAmount),
+                insuranceAmount:
+                  rfq.pricing.insuranceAmount === null ? null : Number(rfq.pricing.insuranceAmount),
+                otherCharges:
+                  rfq.pricing.otherCharges === null ? null : Number(rfq.pricing.otherCharges),
+                otherChargesLabel: rfq.pricing.otherChargesLabel,
+                vatRate: Number(rfq.pricing.vatRate),
+                incoterm: rfq.pricing.incoterm,
+                incotermPlace: rfq.pricing.incotermPlace,
+                paymentTerms: rfq.pricing.paymentTerms,
+                leadTimeDays: rfq.pricing.leadTimeDays,
+              }
+            : null
+        }
+      />
+
+      <IssueQuotationForm reference={rfq.reference} pricedCurrency={pricedCurrency} />
+
+      {/* Offers already issued on this request, newest first. */}
+      <section aria-labelledby="pricing-quotations-heading">
+        <h2 id="pricing-quotations-heading" className="text-xl font-bold">
+          {t('quotations')}
+        </h2>
+
+        {rfq.quotations.length === 0 ? (
+          <p className="text-glex-green-800/70 mt-4">{pricing('noQuotations')}</p>
+        ) : (
+          <ol className="mt-4 space-y-3">
+            {rfq.quotations.map((quotation) => (
+              <li key={quotation.id} className="border-border-subtle rounded-lg border p-4 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className="font-semibold" dir="ltr">
+                    {quotation.reference}
+                  </span>
+                  {quotation.totalAmount !== null ? (
+                    <span className="font-bold tabular-nums" dir="ltr">
+                      {quotation.currency} {formatAmount(Number(quotation.totalAmount))}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="text-glex-green-800/70 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  {quotation.version > 1 ? (
+                    <span>{pricing('version', { n: quotation.version })}</span>
+                  ) : null}
+                  {quotation.sentAt ? (
+                    <span>
+                      {pricing('issued')}{' '}
+                      <time dateTime={quotation.sentAt.toISOString()}>
+                        {formatDate(quotation.sentAt, locale, { dateStyle: 'medium' })}
+                      </time>
+                    </span>
+                  ) : null}
+                  {quotation.validUntil ? (
+                    <span>
+                      {t('validUntil')}{' '}
+                      <time dateTime={quotation.validUntil.toISOString()}>
+                        {formatDate(quotation.validUntil, locale, { dateStyle: 'medium' })}
+                      </time>
+                    </span>
+                  ) : null}
+                  {quotation.incoterm ? (
+                    <span dir="ltr">
+                      {[quotation.incoterm, quotation.incotermPlace].filter(Boolean).join(' ')}
+                    </span>
+                  ) : null}
+                </div>
+
+                {quotation.fileId ? (
+                  <a
+                    href={'/api/files/' + quotation.fileId}
+                    className="text-glex-green-700 mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline"
+                  >
+                    <Download className="size-3.5" aria-hidden="true" />
+                    {pricing('download')}
+                  </a>
+                ) : (
+                  <div>
+                    <p className="text-glex-green-800/70 mt-2 text-xs">{pricing('noDocument')}</p>
+                    {/* Only an offer that carries figures has anything to
+                        print. One sent as a hand-built document does not. */}
+                    {quotation.totalAmount !== null ? (
+                      <QuotationDocumentButton reference={quotation.reference} />
+                    ) : null}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  )
+}

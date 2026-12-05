@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Calculator,
   ClipboardList,
   Factory,
   FolderTree,
@@ -47,6 +48,7 @@ const ICONS = {
   routes: Route,
   settings: Settings,
   rfqs: ClipboardList,
+  pricing: Calculator,
   suppliers: Factory,
   shipments: Ship,
   inquiries: Inbox,

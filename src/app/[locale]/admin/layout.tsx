@@ -49,6 +49,11 @@ export default async function AdminLayout({
   if (can(user.role, 'rfq:read:all')) {
     items.push({ href: '/admin/rfqs', label: t('nav.rfqs'), icon: 'rfqs' })
   }
+  // Pricing is its own desk, not a margin of the request it prices: the
+  // question 'what is waiting to be quoted?' needs a list of its own.
+  if (can(user.role, 'rfq:quote')) {
+    items.push({ href: '/admin/pricing', label: t('nav.pricing'), icon: 'pricing' })
+  }
   if (can(user.role, 'supplier:read:all')) {
     items.push({ href: '/admin/suppliers', label: t('nav.suppliers'), icon: 'suppliers' })
   }

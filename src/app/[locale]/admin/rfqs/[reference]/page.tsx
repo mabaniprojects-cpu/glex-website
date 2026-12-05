@@ -1,12 +1,11 @@
-import { Download, Lock } from 'lucide-react'
+import { Calculator, Download, Lock } from 'lucide-react'
 import type { Metadata } from 'next'
 import { hasLocale } from 'next-intl'
 import { getTranslations, setRequestLocale } from 'next-intl/server'
 import { notFound } from 'next/navigation'
 import { RfqAdminControls } from '@/components/admin/rfq-controls'
 import { QuotationDocumentButton } from '@/components/admin/quotation-document-button'
-import { RfqPricingPanel } from '@/components/admin/rfq-pricing-panel'
-import { IssueQuotationForm, StaffReplyForm } from '@/components/admin/rfq-quotation-controls'
+import { StaffReplyForm } from '@/components/admin/rfq-quotation-controls'
 import { RfqWorkflowPanel } from '@/components/admin/rfq-workflow-panel'
 import { RfqStatusBadge } from '@/components/dashboard/status-badge'
 import { Link } from '@/i18n/navigation'
@@ -16,7 +15,7 @@ import { getRfqForAdmin, listAssignableStaff } from '@/lib/admin'
 import { can, worksTheWorkflow } from '@/lib/rbac'
 import { availableActions, isWaitingOn, TECHNICAL_ORDER_THRESHOLD_USD } from '@/lib/rfq-workflow'
 import { technicalOfficeLabel } from '@/lib/technical-office'
-import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
+import { formatAmount } from '@/lib/quotation-pricing'
 import { formatDate } from '@/lib/utils'
 
 export const metadata: Metadata = { robots: { index: false, follow: false } }
@@ -60,29 +59,6 @@ export default async function AdminRfqDetailPage({
   const canAssign = can(user.role, 'rfq:assign')
   const canQuote = can(user.role, 'rfq:quote')
 
-  /**
-   * Whether the saved draft is a complete offer.
-   *
-   * Computed with the same module the panel and the server use, so the note on
-   * the issue form cannot promise a generated document that the action will
-   * then decline to build.
-   */
-  const pricedCurrency =
-    rfq.pricing &&
-    computeTotals(
-      rfq.items.map((item) => ({
-        quantity: Number(item.quantity),
-        unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),
-      })),
-      {
-        freightAmount: null,
-        insuranceAmount: null,
-        otherCharges: null,
-        vatRate: 0,
-      }
-    ).isComplete
-      ? rfq.pricing.currency
-      : null
   const staff = canAssign ? await listAssignableStaff() : []
 
   return (
@@ -444,56 +420,29 @@ export default async function AdminRfqDetailPage({
 
               <StaffReplyForm reference={rfq.reference} />
 
-              {/* Issuing an offer is a narrower permission than managing the
-                  request, so it is gated separately. Pricing sits behind the
-                  same permission and immediately above it, because the two are
-                  one job done in two steps. */}
+              {/* Pricing is a desk of its own, not a panel in this margin: a
+                  quotation needs the full width of the page, and the work
+                  needs a queue. This is the way in to that section, and it
+                  carries the state so the trip is only made when it is due. */}
               {canQuote ? (
-                <>
-                  <RfqPricingPanel
-                    reference={rfq.reference}
-                    requestedIncoterm={rfq.incoterm}
-                    items={rfq.items.map((item) => ({
-                      id: item.id,
-                      name: item.name,
-                      // Prisma Decimals cannot cross into a client component.
-                      quantity: Number(item.quantity),
-                      unit: item.unit,
-                      unitLabel: units(item.unit),
-                      specification: item.specification,
-                      brand: item.brand,
-                      unitPrice: item.unitPrice === null ? null : Number(item.unitPrice),
-                    }))}
-                    draft={
-                      rfq.pricing
-                        ? {
-                            currency: rfq.pricing.currency,
-                            documentLanguage: rfq.pricing.documentLanguage,
-                            freightAmount:
-                              rfq.pricing.freightAmount === null
-                                ? null
-                                : Number(rfq.pricing.freightAmount),
-                            insuranceAmount:
-                              rfq.pricing.insuranceAmount === null
-                                ? null
-                                : Number(rfq.pricing.insuranceAmount),
-                            otherCharges:
-                              rfq.pricing.otherCharges === null
-                                ? null
-                                : Number(rfq.pricing.otherCharges),
-                            otherChargesLabel: rfq.pricing.otherChargesLabel,
-                            vatRate: Number(rfq.pricing.vatRate),
-                            incoterm: rfq.pricing.incoterm,
-                            incotermPlace: rfq.pricing.incotermPlace,
-                            paymentTerms: rfq.pricing.paymentTerms,
-                            leadTimeDays: rfq.pricing.leadTimeDays,
-                          }
-                        : null
+                <section className="border-border-subtle rounded-xl border p-6">
+                  <h2 className="text-lg font-semibold">{pricing('title')}</h2>
+                  <p className="text-foreground-muted mt-1 text-sm">
+                    {pricing('pricedCount', {
+                      priced: rfq.items.filter((item) => item.unitPrice !== null).length,
+                      total: rfq.items.length,
+                    })}
+                  </p>
+                  <Link
+                    href={
+                      `/admin/pricing/${rfq.reference}` as Parameters<typeof Link>[0]['href']
                     }
-                  />
-
-                  <IssueQuotationForm reference={rfq.reference} pricedCurrency={pricedCurrency} />
-                </>
+                    className="bg-glex-green-600 mt-4 inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white transition-colors hover:bg-glex-green-700"
+                  >
+                    <Calculator className="size-4" aria-hidden="true" />
+                    {pricing('openPricing')}
+                  </Link>
+                </section>
               ) : null}
             </>
           ) : null}

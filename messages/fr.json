@@ -522,7 +522,13 @@
     "noDocument": "Aucun document joint.",
     "noQuotations": "Aucune offre n'a encore été émise.",
     "documentLanguage": "Langue du document",
-    "documentLanguageHint": "La langue du PDF envoyé au client."
+    "documentLanguageHint": "La langue du PDF envoyé au client.",
+    "queueIntro": "Demandes en attente de prix, et offres déjà envoyées. Rien ici ne parvient au client avant l'émission d'une offre.",
+    "queueAwaiting": "En attente de prix",
+    "queueIssued": "Offre envoyée",
+    "queueEmpty": "Aucune demande en attente de prix.",
+    "openPricing": "Chiffrer cette demande",
+    "openRequest": "Ouvrir la demande complète"
   },
   "tracking": {
     "title": "Suivi des expéditions",
@@ -859,7 +865,8 @@
       "translations": "Traductions",
       "audit": "Journaux d'audit",
       "settings": "Paramètres",
-      "finance": "Offres"
+      "finance": "Offres",
+      "pricing": "Tarification"
     },
     "users": {
       "role": "Rôle",

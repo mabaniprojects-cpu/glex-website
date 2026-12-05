@@ -522,7 +522,13 @@
     "noDocument": "No document attached.",
     "noQuotations": "No offer has been issued yet.",
     "documentLanguage": "Document language",
-    "documentLanguageHint": "The language the PDF sent to the client is written in."
+    "documentLanguageHint": "The language the PDF sent to the client is written in.",
+    "queueIntro": "Requests waiting for a price, and the offers already sent. Nothing here reaches the client until an offer is issued.",
+    "queueAwaiting": "Awaiting a price",
+    "queueIssued": "Offer sent",
+    "queueEmpty": "Nothing is waiting to be priced.",
+    "openPricing": "Price this request",
+    "openRequest": "Open the full request"
   },
   "tracking": {
     "title": "Shipment Tracking",
@@ -859,7 +865,8 @@
       "translations": "Translations",
       "audit": "Audit logs",
       "settings": "Settings",
-      "finance": "Quotations"
+      "finance": "Quotations",
+      "pricing": "Pricing"
     },
     "users": {
       "role": "Role",

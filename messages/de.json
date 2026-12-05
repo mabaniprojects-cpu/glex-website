@@ -522,7 +522,13 @@
     "noDocument": "Kein Dokument angehängt.",
     "noQuotations": "Es wurde noch kein Angebot herausgegeben.",
     "documentLanguage": "Dokumentsprache",
-    "documentLanguageHint": "Die Sprache, in der das PDF für den Kunden erstellt wird."
+    "documentLanguageHint": "Die Sprache, in der das PDF für den Kunden erstellt wird.",
+    "queueIntro": "Anfragen, die auf einen Preis warten, und bereits versandte Angebote. Nichts davon erreicht den Kunden, bevor ein Angebot ausgestellt wird.",
+    "queueAwaiting": "Wartet auf Preis",
+    "queueIssued": "Angebot versandt",
+    "queueEmpty": "Es wartet keine Anfrage auf einen Preis.",
+    "openPricing": "Diese Anfrage bepreisen",
+    "openRequest": "Vollständige Anfrage öffnen"
   },
   "tracking": {
     "title": "Sendungsverfolgung",
@@ -859,7 +865,8 @@
       "translations": "Übersetzungen",
       "audit": "Prüfprotokolle",
       "settings": "Einstellungen",
-      "finance": "Angebote"
+      "finance": "Angebote",
+      "pricing": "Preisgestaltung"
     },
     "users": {
       "role": "Rolle",

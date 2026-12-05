@@ -72,6 +72,10 @@ describe('pricing message keys', () => {
     'components/admin/quotation-document-button.tsx',
     'components/admin/rfq-quotation-controls.tsx',
     'app/[locale]/admin/rfqs/[reference]/page.tsx',
+    // The pricing section: the queue and the workspace where an offer is
+    // built. Pricing wording lives here now, so the check has to look here.
+    'app/[locale]/admin/pricing/page.tsx',
+    'app/[locale]/admin/pricing/[reference]/page.tsx',
   ]
 
   it.each(COMPONENTS)('%s asks only for keys that exist', (relative) => {

@@ -522,7 +522,13 @@
     "noDocument": "未附带文件。",
     "noQuotations": "尚未发出报价。",
     "documentLanguage": "文件语言",
-    "documentLanguageHint": "发送给客户的 PDF 所使用的语言。"
+    "documentLanguageHint": "发送给客户的 PDF 所使用的语言。",
+    "queueIntro": "等待报价的询价，以及已发出的报价单。在正式发出报价前，此处内容不会传达给客户。",
+    "queueAwaiting": "等待报价",
+    "queueIssued": "报价已发出",
+    "queueEmpty": "目前没有等待报价的询价。",
+    "openPricing": "为该询价报价",
+    "openRequest": "打开完整询价"
   },
   "tracking": {
     "title": "货运追踪",
@@ -859,7 +865,8 @@
       "translations": "翻译管理",
       "audit": "审计日志",
       "settings": "系统设置",
-      "finance": "报价单"
+      "finance": "报价单",
+      "pricing": "报价"
     },
     "users": {
       "role": "角色",
