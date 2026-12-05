@@ -1,6 +1,6 @@
 'use server'
 
-import { Incoterm, RfqStatus } from '@prisma/client'
+import { Incoterm, QuotationScope, RfqStatus, ServiceGroup } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
@@ -40,13 +40,19 @@ const optionalAmount = z
 const optionalUnitPrice = z
   .union([z.literal(''), z.coerce.number().nonnegative().max(99_999_999_999.9999)])
   .optional()
-  .transform((value) =>
-    value === '' || value === undefined ? null : roundUnitPrice(value)
-  )
+  .transform((value) => (value === '' || value === undefined ? null : roundUnitPrice(value)))
 
 const lineSchema = z.object({
   itemId: z.string().uuid(),
   unitPrice: optionalUnitPrice,
+})
+
+/** One charge on a delivery offer, as the desk types it: cost, not price. */
+const serviceSchema = z.object({
+  group: z.nativeEnum(ServiceGroup),
+  name: z.string().trim().min(1).max(160),
+  rateBasis: z.string().trim().max(60).optional(),
+  amount: z.coerce.number().nonnegative().max(99_999_999_999.99),
 })
 
 const pricingSchema = z.object({
@@ -76,6 +82,14 @@ const pricingSchema = z.object({
     .union([z.literal(''), z.coerce.number().int().min(0).max(3650)])
     .optional()
     .transform((value) => (value === '' || value === undefined ? null : value)),
+
+  /** FULL prints the goods; DELIVERY_ONLY prints the rate sheet instead. */
+  quotationScope: z.nativeEnum(QuotationScope).default(QuotationScope.FULL),
+  routeOrigin: z.string().trim().max(120).optional(),
+  routeScope: z.string().trim().max(120).optional(),
+  portOfLoading: z.string().trim().max(120).optional(),
+  equipment: z.string().trim().max(80).optional(),
+  services: z.array(serviceSchema).max(60),
 })
 
 export async function saveRfqPricing(input: unknown): Promise<PricingActionResult> {
@@ -140,6 +154,11 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
           incotermPlace: data.incotermPlace || null,
           paymentTerms: data.paymentTerms || null,
           leadTimeDays: data.leadTimeDays,
+          quotationScope: data.quotationScope,
+          routeOrigin: data.routeOrigin || null,
+          routeScope: data.routeScope || null,
+          portOfLoading: data.portOfLoading || null,
+          equipment: data.equipment || null,
           updatedById: user.id,
         },
         update: {
@@ -155,9 +174,41 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
           incotermPlace: data.incotermPlace || null,
           paymentTerms: data.paymentTerms || null,
           leadTimeDays: data.leadTimeDays,
+          quotationScope: data.quotationScope,
+          routeOrigin: data.routeOrigin || null,
+          routeScope: data.routeScope || null,
+          portOfLoading: data.portOfLoading || null,
+          equipment: data.equipment || null,
           updatedById: user.id,
         },
       })
+
+      /**
+       * Replaced wholesale rather than reconciled row by row.
+       *
+       * A rate sheet is short, and the desk reorders and renames charges as
+       * a forwarder's offer is read off. Matching rows up by id would buy
+       * nothing here and would quietly keep a charge the desk had deleted.
+       * The draft has no history worth preserving; the issued offer, which
+       * does, is a separate frozen copy.
+       */
+      const saved = await tx.rfqPricing.findUniqueOrThrow({
+        where: { rfqId: rfq.id },
+        select: { id: true },
+      })
+      await tx.rfqServiceLine.deleteMany({ where: { pricingId: saved.id } })
+      if (data.services.length > 0) {
+        await tx.rfqServiceLine.createMany({
+          data: data.services.map((service, index) => ({
+            pricingId: saved.id,
+            group: service.group,
+            name: service.name,
+            rateBasis: service.rateBasis || null,
+            amount: service.amount,
+            sortOrder: index,
+          })),
+        })
+      }
 
       /**
        * Audited, but the figures are not copied into the audit row.

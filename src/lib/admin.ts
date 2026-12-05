@@ -949,7 +949,7 @@ export async function getRfqForPricing(reference: string) {
         orderBy: { sortOrder: 'asc' },
         include: { product: { select: { glexCode: true } } },
       },
-      pricing: true,
+      pricing: { include: { services: { orderBy: { sortOrder: 'asc' } } } },
       quotations: {
         orderBy: { version: 'desc' },
         select: {

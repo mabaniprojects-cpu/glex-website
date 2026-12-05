@@ -1,13 +1,13 @@
 'use server'
 
-import { RfqStatus, RfqWorkflowStage } from '@prisma/client'
+import { QuotationScope, RfqStatus, RfqWorkflowStage } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
 import { attachGeneratedQuotationPdf } from '@/lib/quotation-document'
-import { computeTotals } from '@/lib/quotation-pricing'
+import { computeDeliveryTotals, computeTotals } from '@/lib/quotation-pricing'
 import { can } from '@/lib/rbac'
 import { nextReference, REFERENCE_SCOPES } from '@/lib/references'
 import { fromDateTimeLocalInput, quotationItemCode } from '@/lib/utils'
@@ -80,7 +80,7 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           product: { select: { hsCode: true, glexCode: true } },
         },
       },
-      pricing: true,
+      pricing: { include: { services: { orderBy: { sortOrder: 'asc' } } } },
       _count: { select: { quotations: true } },
     },
   })
@@ -140,9 +140,25 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
     marginRate: pricing ? Number(pricing.marginRate) : 0,
   })
 
+  /**
+   * A delivery offer is priced by its charges instead. There are no lines to
+   * leave unpriced, so what makes it issuable is simply having charges on it:
+   * an empty rate sheet is not an offer.
+   */
+  const deliveryOnly = pricing?.quotationScope === 'DELIVERY_ONLY'
+  const deliveryTotals = computeDeliveryTotals(
+    (pricing?.services ?? []).map((service) => ({ amount: Number(service.amount) })),
+    {
+      vatRate: pricing ? Number(pricing.vatRate) : 0,
+      marginRate: pricing ? Number(pricing.marginRate) : 0,
+    }
+  )
+
   // Priced only when EVERY line carries a price. A partly priced offer is a
   // mistake, not a discount.
-  const isPriced = Boolean(pricing) && totals.isComplete
+  const isPriced = deliveryOnly
+    ? Boolean(pricing) && (pricing?.services.length ?? 0) > 0
+    : Boolean(pricing) && totals.isComplete
   // The pricing panel owns the currency once it has been used, so the two
   // cannot drift apart and print one code beside another's figures.
   const offerCurrency = (pricing?.currency ?? currency).toUpperCase()
@@ -165,8 +181,41 @@ export async function issueQuotation(input: unknown): Promise<QuotationActionRes
           // Issued and sent are the same act here; there is no draft state.
           sentAt: new Date(),
 
-          ...(isPriced
+          ...(isPriced && deliveryOnly
             ? {
+                // A rate sheet, frozen. No goods subtotal and no carriage
+                // added to it: the carriage IS the offer.
+                quotationScope: QuotationScope.DELIVERY_ONLY,
+                routeOrigin: pricing!.routeOrigin,
+                routeScope: pricing!.routeScope,
+                portOfLoading: pricing!.portOfLoading,
+                equipment: pricing!.equipment,
+                servicesSubtotal: deliveryTotals.servicesSubtotal,
+                vatRate: Number(pricing!.vatRate),
+                vatAmount: deliveryTotals.vatAmount,
+                totalAmount: deliveryTotals.total,
+                incoterm: pricing!.incoterm,
+                incotermPlace: pricing!.incotermPlace,
+                paymentTerms: pricing!.paymentTerms,
+                leadTimeDays: pricing!.leadTimeDays,
+                documentLanguage: pricing!.documentLanguage,
+                marginRate: Number(pricing!.marginRate),
+                services: {
+                  create: pricing!.services.map((service, index) => ({
+                    group: service.group,
+                    name: service.name,
+                    rateBasis: service.rateBasis,
+                    // What the carrier charges us plus the margin. The cost
+                    // stays on the draft and never leaves the building.
+                    amount: deliveryTotals.sellingAmounts[index]!,
+                    sortOrder: service.sortOrder,
+                  })),
+                },
+              }
+            : {}),
+          ...(isPriced && !deliveryOnly
+            ? {
+                quotationScope: QuotationScope.FULL,
                 goodsSubtotal: totals.goodsSubtotal,
                 freightAmount: totals.freightAmount,
                 insuranceAmount: totals.insuranceAmount,

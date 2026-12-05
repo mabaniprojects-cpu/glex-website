@@ -84,7 +84,14 @@ export async function attachGeneratedQuotationPdf(
       paymentTerms: true,
       leadTimeDays: true,
       documentLanguage: true,
+      quotationScope: true,
+      routeOrigin: true,
+      routeScope: true,
+      portOfLoading: true,
+      equipment: true,
+      servicesSubtotal: true,
       lines: { orderBy: { sortOrder: 'asc' } },
+      services: { orderBy: { sortOrder: 'asc' } },
       rfq: {
         select: {
           reference: true,
@@ -110,11 +117,19 @@ export async function attachGeneratedQuotationPdf(
   })
 
   if (!quotation) return { ok: false, error: 'not_found' }
-  if (quotation.totalAmount === null || quotation.lines.length === 0) {
+  // An offer with nothing on it cannot be rendered — but a delivery offer
+  // legitimately has no goods lines, and its charges are what it is for.
+  const priced =
+    quotation.quotationScope === 'DELIVERY_ONLY'
+      ? quotation.services.length > 0
+      : quotation.lines.length > 0
+  if (quotation.totalAmount === null || !priced) {
     return { ok: false, error: 'not_priced' }
   }
 
-  const language = isDocumentLanguage(quotation.documentLanguage) ? quotation.documentLanguage : 'en'
+  const language = isDocumentLanguage(quotation.documentLanguage)
+    ? quotation.documentLanguage
+    : 'en'
 
   try {
     const pdf = await renderQuotationPdf({
@@ -163,6 +178,26 @@ export async function attachGeneratedQuotationPdf(
       paymentTerms: quotation.paymentTerms,
       leadTimeDays: quotation.leadTimeDays,
       notes: quotation.notes,
+
+      // Null on every offer issued before delivery-only existed, all of
+      // which were full quotations.
+      scope: quotation.quotationScope ?? 'FULL',
+      route:
+        quotation.quotationScope === 'DELIVERY_ONLY'
+          ? {
+              origin: quotation.routeOrigin,
+              scope: quotation.routeScope,
+              portOfLoading: quotation.portOfLoading,
+              equipment: quotation.equipment,
+            }
+          : null,
+      services: quotation.services.map((service) => ({
+        group: service.group,
+        name: service.name,
+        rateBasis: service.rateBasis,
+        amount: Number(service.amount),
+      })),
+      servicesSubtotal: Number(quotation.servicesSubtotal ?? 0),
     })
 
     // The reference is unique and carries the revision, so regenerating

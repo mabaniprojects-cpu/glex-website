@@ -1,6 +1,6 @@
 'use client'
 
-import { Calculator, Save } from 'lucide-react'
+import { Calculator, Plus, Save, Trash2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -9,10 +9,13 @@ import { useRouter } from '@/i18n/navigation'
 import { localeLabels, locales } from '@/i18n/routing'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
 import {
+  computeDeliveryTotals,
   computeTotals,
   formatAmount,
   formatUnitPrice,
   parseAmount,
+  SERVICE_GROUP_ORDER,
+  type ServiceGroupName,
 } from '@/lib/quotation-pricing'
 
 /**
@@ -58,6 +61,18 @@ export type PricingDraft = {
   paymentTerms: string | null
   documentLanguage: string
   leadTimeDays: number | null
+  quotationScope: string
+  routeOrigin: string | null
+  routeScope: string | null
+  portOfLoading: string | null
+  equipment: string | null
+  services: {
+    group: string
+    name: string
+    rateBasis: string | null
+    /** What the carrier charges US. The margin is added on top of it. */
+    amount: number
+  }[]
 }
 
 /** An amount held as the text that was typed, so a half-typed "1." survives. */
@@ -103,6 +118,29 @@ export function RfqPricingPanel({
   const [incoterm, setIncoterm] = React.useState(draft?.incoterm ?? requestedIncoterm ?? '')
   const [incotermPlace, setIncotermPlace] = React.useState(draft?.incotermPlace ?? '')
   const [paymentTerms, setPaymentTerms] = React.useState(draft?.paymentTerms ?? '')
+  const [scope, setScope] = React.useState(draft?.quotationScope ?? 'FULL')
+  const deliveryOnly = scope === 'DELIVERY_ONLY'
+  const [routeOrigin, setRouteOrigin] = React.useState(draft?.routeOrigin ?? '')
+  const [routeScope, setRouteScope] = React.useState(draft?.routeScope ?? '')
+  const [portOfLoading, setPortOfLoading] = React.useState(draft?.portOfLoading ?? '')
+  const [equipment, setEquipment] = React.useState(draft?.equipment ?? '')
+  // Amounts are held as typed text, like the item prices above, so a
+  // half-typed "1.2" does not get parsed to something the desk did not mean.
+  const [services, setServices] = React.useState(() =>
+    (draft?.services ?? []).map((service) => ({
+      group: service.group as ServiceGroupName,
+      name: service.name,
+      rateBasis: service.rateBasis ?? '',
+      amount: initialAmount(service.amount),
+    }))
+  )
+
+  function updateService(index: number, patch: Partial<(typeof services)[number]>) {
+    setServices((current) =>
+      current.map((service, i) => (i === index ? { ...service, ...patch } : service))
+    )
+  }
+
   const [leadTimeDays, setLeadTimeDays] = React.useState(
     draft?.leadTimeDays === null || draft?.leadTimeDays === undefined
       ? ''
@@ -122,6 +160,25 @@ export function RfqPricingPanel({
       marginRate: parseAmount(marginRate) ?? 0,
     }
   )
+
+  const deliveryTotals = computeDeliveryTotals(
+    services.map((service) => ({ amount: parseAmount(service.amount) ?? 0 })),
+    { vatRate: parseAmount(vatRate) ?? 0, marginRate: parseAmount(marginRate) ?? 0 }
+  )
+  const shownVat = deliveryOnly ? deliveryTotals.vatAmount : totals.vatAmount
+  const shownTotal = deliveryOnly ? deliveryTotals.total : totals.total
+
+  /** Group labels, as literals so the unused-message-key test can see them. */
+  function groupLabel(group: ServiceGroupName): string {
+    switch (group) {
+      case 'ORIGIN':
+        return t('groupOrigin')
+      case 'MAIN_TRANSPORT':
+        return t('groupMainTransport')
+      case 'EXTRAS':
+        return t('groupExtras')
+    }
+  }
 
   function save() {
     setMessage(null)
@@ -144,6 +201,20 @@ export function RfqPricingPanel({
         incotermPlace,
         paymentTerms,
         leadTimeDays: leadTimeDays.trim() === '' ? '' : Number(leadTimeDays),
+        quotationScope: scope,
+        routeOrigin,
+        routeScope,
+        portOfLoading,
+        equipment,
+        // Charges with no name are rows the desk started and abandoned.
+        services: services
+          .filter((service) => service.name.trim() !== '')
+          .map((service) => ({
+            group: service.group,
+            name: service.name,
+            rateBasis: service.rateBasis,
+            amount: parseAmount(service.amount) ?? 0,
+          })),
       })
 
       if (result.ok) {
@@ -185,89 +256,205 @@ export function RfqPricingPanel({
       </div>
 
       {/* The table scrolls rather than squeezing the price column to nothing. */}
-      <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[46rem] text-sm">
-          <caption className="sr-only">{t('title')}</caption>
-          <thead>
-            <tr className="text-foreground-muted border-border-subtle border-b text-start text-xs uppercase">
-              <th scope="col" className="py-2 pe-3 text-start font-semibold">
-                {t('itemCode')}
-              </th>
-              <th scope="col" className="py-2 pe-3 text-start font-semibold">
-                {rfqT('itemName')}
-              </th>
-              <th scope="col" className="py-2 pe-3 text-end font-semibold">
-                {rfqT('quantity')}
-              </th>
-              <th scope="col" className="py-2 pe-3 text-start font-semibold">
-                {rfqT('unit')}
-              </th>
-              <th scope="col" className="py-2 pe-3 text-end font-semibold">
-                {t('costPrice')}
-              </th>
-              <th scope="col" className="py-2 pe-3 text-end font-semibold">
-                {t('sellingPrice')}
-              </th>
-              <th scope="col" className="py-2 text-end font-semibold">
-                {t('lineTotal')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item, index) => {
-              const lineTotal = totals.lineTotals[index]
-              const selling = totals.sellingPrices[index]
-              return (
-                <tr key={item.id} className="border-border-subtle border-b align-middle">
-                  <td className="text-foreground-muted py-3 pe-3 text-xs tabular-nums">
-                    {item.itemCode ?? '—'}
-                  </td>
-                  <td className="py-3 pe-3">
-                    <span className="font-medium">{item.name}</span>
-                    {item.specification || item.brand ? (
-                      <span className="text-foreground-muted block text-xs">
-                        {[item.brand, item.specification].filter(Boolean).join(' · ')}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="py-3 pe-3 text-end tabular-nums">{item.quantity}</td>
-                  <td className="py-3 pe-3">{item.unitLabel}</td>
-                  <td className="py-3 pe-3 text-end">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label={t('unitPriceFor', { item: item.name })}
-                      value={prices[item.id] ?? ''}
-                      onChange={(event) =>
-                        setPrices((current) => ({ ...current, [item.id]: event.target.value }))
-                      }
-                      className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-32 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
-                    />
-                  </td>
-                  {/* What the client will actually be charged. Shown beside
+      <Field className="mt-5 max-w-xs">
+        <FieldLabel>{t('scopeLabel')}</FieldLabel>
+        <FieldSelect value={scope} onChange={(event) => setScope(event.target.value)}>
+          <option value="FULL">{t('scopeFull')}</option>
+          <option value="DELIVERY_ONLY">{t('scopeDeliveryOnly')}</option>
+        </FieldSelect>
+      </Field>
+
+      {!deliveryOnly ? (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[46rem] text-sm">
+            <caption className="sr-only">{t('title')}</caption>
+            <thead>
+              <tr className="text-foreground-muted border-border-subtle border-b text-start text-xs uppercase">
+                <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                  {t('itemCode')}
+                </th>
+                <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                  {rfqT('itemName')}
+                </th>
+                <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                  {rfqT('quantity')}
+                </th>
+                <th scope="col" className="py-2 pe-3 text-start font-semibold">
+                  {rfqT('unit')}
+                </th>
+                <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                  {t('costPrice')}
+                </th>
+                <th scope="col" className="py-2 pe-3 text-end font-semibold">
+                  {t('sellingPrice')}
+                </th>
+                <th scope="col" className="py-2 text-end font-semibold">
+                  {t('lineTotal')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, index) => {
+                const lineTotal = totals.lineTotals[index]
+                const selling = totals.sellingPrices[index]
+                return (
+                  <tr key={item.id} className="border-border-subtle border-b align-middle">
+                    <td className="text-foreground-muted py-3 pe-3 text-xs tabular-nums">
+                      {item.itemCode ?? '—'}
+                    </td>
+                    <td className="py-3 pe-3">
+                      <span className="font-medium">{item.name}</span>
+                      {item.specification || item.brand ? (
+                        <span className="text-foreground-muted block text-xs">
+                          {[item.brand, item.specification].filter(Boolean).join(' · ')}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-3 pe-3 text-end tabular-nums">{item.quantity}</td>
+                    <td className="py-3 pe-3">{item.unitLabel}</td>
+                    <td className="py-3 pe-3 text-end">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={t('unitPriceFor', { item: item.name })}
+                        value={prices[item.id] ?? ''}
+                        onChange={(event) =>
+                          setPrices((current) => ({ ...current, [item.id]: event.target.value }))
+                        }
+                        className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-32 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
+                      />
+                    </td>
+                    {/* What the client will actually be charged. Shown beside
                       the cost so the desk can see the margin working rather
                       than trust it, and because this is the only figure that
                       reaches the document. */}
-                  <td className="py-3 pe-3 text-end tabular-nums">
-                    {selling === null ? (
-                      <span className="text-foreground-muted">—</span>
-                    ) : (
-                      <span className="font-medium">{formatUnitPrice(selling)}</span>
-                    )}
-                  </td>
-                  <td className="py-3 text-end font-medium tabular-nums">
-                    {lineTotal === null ? (
-                      <span className="text-foreground-muted">—</span>
-                    ) : (
-                      formatAmount(lineTotal)
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+                    <td className="py-3 pe-3 text-end tabular-nums">
+                      {selling === null ? (
+                        <span className="text-foreground-muted">—</span>
+                      ) : (
+                        <span className="font-medium">{formatUnitPrice(selling)}</span>
+                      )}
+                    </td>
+                    <td className="py-3 text-end font-medium tabular-nums">
+                      {lineTotal === null ? (
+                        <span className="text-foreground-muted">—</span>
+                      ) : (
+                        formatAmount(lineTotal)
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field>
+              <FieldLabel>{t('routeOrigin')}</FieldLabel>
+              <FieldInput
+                value={routeOrigin}
+                onChange={(event) => setRouteOrigin(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{t('routeScope')}</FieldLabel>
+              <FieldInput
+                value={routeScope}
+                onChange={(event) => setRouteScope(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{t('portOfLoading')}</FieldLabel>
+              <FieldInput
+                value={portOfLoading}
+                onChange={(event) => setPortOfLoading(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{t('equipment')}</FieldLabel>
+              <FieldInput
+                value={equipment}
+                onChange={(event) => setEquipment(event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <ul className="space-y-3">
+            {services.map((service, index) => (
+              <li
+                key={index}
+                className="border-border-subtle grid items-end gap-3 border-b pb-3 sm:grid-cols-12"
+              >
+                <Field className="sm:col-span-3">
+                  <FieldLabel>{t('chargeGroup')}</FieldLabel>
+                  <FieldSelect
+                    value={service.group}
+                    onChange={(event) =>
+                      updateService(index, { group: event.target.value as ServiceGroupName })
+                    }
+                  >
+                    {SERVICE_GROUP_ORDER.map((group) => (
+                      <option key={group} value={group}>
+                        {groupLabel(group)}
+                      </option>
+                    ))}
+                  </FieldSelect>
+                </Field>
+                <Field className="sm:col-span-4">
+                  <FieldLabel>{t('serviceName')}</FieldLabel>
+                  <FieldInput
+                    value={service.name}
+                    onChange={(event) => updateService(index, { name: event.target.value })}
+                  />
+                </Field>
+                <Field className="sm:col-span-2">
+                  <FieldLabel>{t('rateBasis')}</FieldLabel>
+                  <FieldInput
+                    value={service.rateBasis}
+                    onChange={(event) => updateService(index, { rateBasis: event.target.value })}
+                  />
+                </Field>
+                <Field className="sm:col-span-2">
+                  <FieldLabel>{t('costPrice')}</FieldLabel>
+                  <FieldInput
+                    inputMode="decimal"
+                    dir="ltr"
+                    className="text-end"
+                    value={service.amount}
+                    onChange={(event) => updateService(index, { amount: event.target.value })}
+                  />
+                </Field>
+                <div className="sm:col-span-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={t('removeCharge')}
+                    onClick={() => setServices((current) => current.filter((_, i) => i !== index))}
+                  >
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              setServices((current) => [
+                ...current,
+                { group: 'MAIN_TRANSPORT', name: '', rateBasis: '', amount: '' },
+              ])
+            }
+          >
+            <Plus className="size-4" aria-hidden />
+            {t('addCharge')}
+          </Button>
+        </div>
+      )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field>
@@ -398,36 +585,53 @@ export function RfqPricingPanel({
       <dl className="border-border-subtle ms-auto mt-6 max-w-sm space-y-1.5 text-sm">
         {/* Cost and margin are shown here and NOWHERE else: this panel is
             internal, and the document built from it carries neither. */}
-        {totals.marginRate > 0 ? (
+        {deliveryOnly ? (
           <>
-            <TotalRow label={t('costSubtotal')} value={totals.baseSubtotal} />
-            <TotalRow
-              label={t('marginLine', { rate: totals.marginRate })}
-              value={totals.marginAmount}
-            />
+            {deliveryTotals.marginRate > 0 ? (
+              <>
+                <TotalRow label={t('costSubtotal')} value={deliveryTotals.baseSubtotal} />
+                <TotalRow
+                  label={t('marginLine', { rate: deliveryTotals.marginRate })}
+                  value={deliveryTotals.marginAmount}
+                />
+              </>
+            ) : null}
+            <TotalRow label={t('servicesSubtotal')} value={deliveryTotals.servicesSubtotal} />
           </>
-        ) : null}
-        <TotalRow label={t('goodsSubtotal')} value={totals.goodsSubtotal} />
-        {totals.freightAmount > 0 ? (
-          <TotalRow label={t('freight')} value={totals.freightAmount} />
-        ) : null}
-        {totals.insuranceAmount > 0 ? (
-          <TotalRow label={t('insurance')} value={totals.insuranceAmount} />
-        ) : null}
-        {totals.otherCharges > 0 ? (
-          <TotalRow label={otherLabel || t('otherCharges')} value={totals.otherCharges} />
-        ) : null}
+        ) : (
+          <>
+            {totals.marginRate > 0 ? (
+              <>
+                <TotalRow label={t('costSubtotal')} value={totals.baseSubtotal} />
+                <TotalRow
+                  label={t('marginLine', { rate: totals.marginRate })}
+                  value={totals.marginAmount}
+                />
+              </>
+            ) : null}
+            <TotalRow label={t('goodsSubtotal')} value={totals.goodsSubtotal} />
+            {totals.freightAmount > 0 ? (
+              <TotalRow label={t('freight')} value={totals.freightAmount} />
+            ) : null}
+            {totals.insuranceAmount > 0 ? (
+              <TotalRow label={t('insurance')} value={totals.insuranceAmount} />
+            ) : null}
+            {totals.otherCharges > 0 ? (
+              <TotalRow label={otherLabel || t('otherCharges')} value={totals.otherCharges} />
+            ) : null}
+          </>
+        )}
         <TotalRow
           label={
             (parseAmount(vatRate) ?? 0) === 0
               ? t('vatZeroRatedLine')
               : t('vatLine', { rate: parseAmount(vatRate) ?? 0 })
           }
-          value={totals.vatAmount}
+          value={shownVat}
         />
         <div className="border-foreground flex items-baseline justify-between gap-4 border-t-2 pt-2">
           <dt className="font-bold">{t('total', { currency })}</dt>
-          <dd className="text-base font-bold tabular-nums">{formatAmount(totals.total)}</dd>
+          <dd className="text-base font-bold tabular-nums">{formatAmount(shownTotal)}</dd>
         </div>
       </dl>
 

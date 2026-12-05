@@ -149,6 +149,17 @@ export default async function AdminPricingWorkspacePage({
                 incotermPlace: rfq.pricing.incotermPlace,
                 paymentTerms: rfq.pricing.paymentTerms,
                 leadTimeDays: rfq.pricing.leadTimeDays,
+                quotationScope: rfq.pricing.quotationScope,
+                routeOrigin: rfq.pricing.routeOrigin,
+                routeScope: rfq.pricing.routeScope,
+                portOfLoading: rfq.pricing.portOfLoading,
+                equipment: rfq.pricing.equipment,
+                services: rfq.pricing.services.map((service) => ({
+                  group: service.group,
+                  name: service.name,
+                  rateBasis: service.rateBasis,
+                  amount: Number(service.amount),
+                })),
               }
             : null
         }
