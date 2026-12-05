@@ -88,3 +88,46 @@ describe('rbac', () => {
     }
   })
 })
+
+/**
+ * Who may build a quotation.
+ *
+ * The quotation builder — the Pricing section, the pricing panel, issuing an
+ * offer and raising one with no request behind it — is gated on `rfq:quote`
+ * and nothing else. It used to reach only sales, customer service and the
+ * admins, which left the desks that actually know what the goods and the
+ * freight cost unable to open it.
+ *
+ * The rule is now: every member of staff except the content editor. Asserted
+ * as an exact set rather than role by role, so that adding a staff role
+ * forces a deliberate answer here instead of inheriting one.
+ */
+describe('who can build a quotation', () => {
+  const staff = Object.values(UserRole).filter(isStaff)
+
+  it('reaches every desk except the content editor', () => {
+    const quoting = staff.filter((role) => can(role, 'rfq:quote')).sort()
+    const expected = staff.filter((role) => role !== UserRole.CONTENT_EDITOR).sort()
+    expect(quoting).toEqual(expected)
+  })
+
+  it('keeps the content editor out', () => {
+    // Marketing keeps the public site current and has no business in pricing.
+    expect(can(UserRole.CONTENT_EDITOR, 'rfq:quote')).toBe(false)
+    expect(can(UserRole.CONTENT_EDITOR, 'rfq:read:all')).toBe(false)
+  })
+
+  it('never reaches a client, a supplier or a distributor', () => {
+    // The offer is built from supplier cost and a margin. Anyone outside the
+    // company seeing this screen would see both.
+    for (const role of Object.values(UserRole).filter((r) => !isStaff(r))) {
+      expect(can(role, 'rfq:quote'), role + ' must not price a quotation').toBe(false)
+    }
+  })
+
+  it('gives everyone who can quote the ability to read the request first', () => {
+    for (const role of staff.filter((r) => can(r, 'rfq:quote'))) {
+      expect(can(role, 'rfq:read:all'), role + ' can quote but cannot read').toBe(true)
+    }
+  })
+})

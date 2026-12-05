@@ -138,6 +138,7 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     ...STAFF_BASE,
     'rfq:manage',
     'rfq:assign',
+    'rfq:quote',
     'rfq:stage:procurement',
     // Mabani, the technical office, is a separate company in the group with no
     // account here. Procurement commissions the study and files the answer.
@@ -152,6 +153,7 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     ...STAFF_BASE,
     'shipment:write',
     'rfq:manage',
+    'rfq:quote',
     'rfq:stage:shipping',
   ],
 
@@ -201,6 +203,8 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'product:read',
     'news:read',
     'rfq:read:all',
+    'rfq:quote',
+
     'rfq:assign',
     'rfq:stage:supply',
     'supplier:read:all',
@@ -214,6 +218,8 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'product:read',
     'news:read',
     'rfq:read:all',
+    'rfq:quote',
+
     'rfq:stage:technical',
     'supplier:read:all',
   ],
@@ -224,6 +230,8 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'product:read',
     'news:read',
     'rfq:read:all',
+    'rfq:quote',
+
     'rfq:stage:shipping',
     'shipment:read:all',
     'shipment:write',
@@ -239,6 +247,8 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'product:read',
     'news:read',
     'rfq:read:all',
+    'rfq:quote',
+
     'shipment:read:all',
     'supplier:read:all',
     'organization:read',
@@ -251,6 +261,8 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'product:read',
     'news:read',
     'rfq:read:all',
+    'rfq:quote',
+
     'shipment:read:all',
     'inquiry:read',
     'inquiry:manage',
