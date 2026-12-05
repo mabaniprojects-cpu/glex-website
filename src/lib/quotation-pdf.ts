@@ -13,7 +13,12 @@ import frMessages from '../../messages/fr.json'
 import zhMessages from '../../messages/zh-CN.json'
 import { GLEX_COMPANY } from '@/lib/company'
 import { drawText, measureText, registerDocumentFonts } from '@/lib/pdf-text'
-import { formatAmount, formatUnitPrice } from '@/lib/quotation-pricing'
+import {
+  formatAmount,
+  formatUnitPrice,
+  SERVICE_GROUP_ORDER,
+  type ServiceGroupName,
+} from '@/lib/quotation-pricing'
 
 /**
  * Renders a quotation as a PDF on GLEX letterhead, in any of the five
@@ -119,6 +124,15 @@ export type QuotationLineInput = {
   lineTotal: number
 }
 
+/** One charge on a delivery offer's rate sheet. Margin already folded in. */
+export type QuotationServiceInput = {
+  group: ServiceGroupName
+  name: string
+  /** What the rate is charged against: "Container", "Shipment". */
+  rateBasis?: string | null
+  amount: number
+}
+
 export type QuotationDocumentInput = {
   reference: string
   version: number
@@ -154,6 +168,23 @@ export type QuotationDocumentInput = {
   paymentTerms: string | null
   leadTimeDays: number | null
   notes: string | null
+
+  /** --- Delivery-only offers ---------------------------------------------
+   * Absent means a full quotation, which is every offer issued before this
+   * existed. When DELIVERY_ONLY, the route and the rate sheet are printed
+   * in place of the goods table, and `services`/`servicesSubtotal` carry
+   * the figures that `lines`/`goodsSubtotal` carry on a full offer.
+   */
+  scope?: 'FULL' | 'DELIVERY_ONLY'
+  route?: {
+    origin: string | null
+    /** The span of the service as the trade writes it: "Door → Port". */
+    scope: string | null
+    portOfLoading: string | null
+    equipment: string | null
+  } | null
+  services?: QuotationServiceInput[]
+  servicesSubtotal?: number
 }
 
 const INK = '#0F2B22'
@@ -188,6 +219,13 @@ const COL = {
   unit: 72,
   unitPrice: 78,
   amount: 80,
+}
+
+/** Rate sheet columns. Sums to 495.28, like COL. */
+const SVC = {
+  name: 250,
+  basis: 125.28,
+  amount: 120,
 }
 
 type Doc = InstanceType<typeof PDFDocument>
@@ -364,7 +402,13 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     t('addressLine1'),
     t('addressLine2'),
     t('addressLine3'),
-    t('crLabel') + ' ' + GLEX_COMPANY.crNumber + '   |   ' + t('vatLabel') + ' ' + GLEX_COMPANY.vatNumber,
+    t('crLabel') +
+      ' ' +
+      GLEX_COMPANY.crNumber +
+      '   |   ' +
+      t('vatLabel') +
+      ' ' +
+      GLEX_COMPANY.vatNumber,
     GLEX_COMPANY.phoneDisplay + '   |   www.exporthouse.com.sa',
   ].join('\n')
 
@@ -442,9 +486,18 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     ])
   )
 
+  const deliveryOnly = input.scope === 'DELIVERY_ONLY'
+
   const secondRowTop = firstRowBottom + 12
   const secondRowBottom = Math.max(
-    party(ctx, t('origin'), columnX(0), secondRowTop, columnWidth, [t('originCountry')]),
+    // ORIGIN is where the GOODS come from, and on a delivery offer the client
+    // bought them somewhere we had no part in. Printing our own country there
+    // would be a claim about cargo we never handled — false outright on a
+    // route that never touches the Kingdom. The ROUTE row below says where
+    // the carriage actually starts, which is the only origin we can vouch for.
+    deliveryOnly
+      ? secondRowTop
+      : party(ctx, t('origin'), columnX(0), secondRowTop, columnWidth, [t('originCountry')]),
     party(ctx, t('destination'), columnX(1), secondRowTop, columnWidth, [
       [input.destination.city, input.destination.country].filter(Boolean).join(', '),
     ]),
@@ -453,16 +506,61 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
 
   doc.y = secondRowBottom + 16
 
-  // --- Lines ---------------------------------------------------------------
-  tableHeader(ctx)
+  // --- Route ---------------------------------------------------------------
+  // A rate is meaningless without the journey it prices, and the header above
+  // carries only the destination: the goods on a full offer come from our
+  // warehouse, but carriage we sell may start anywhere.
+  if (deliveryOnly && input.route) {
+    const route = input.route
+    const rowTop = doc.y
+    const rowBottom = Math.max(
+      party(ctx, t('route'), columnX(0), rowTop, columnWidth, [
+        [routeText(route.origin), input.destination.city || input.destination.country]
+          .filter(Boolean)
+          .join(ROUTE_SEPARATOR),
+        route.portOfLoading ? t('viaPort', { port: routeText(route.portOfLoading)! }) : null,
+      ]),
+      party(ctx, t('serviceScope'), columnX(1), rowTop, columnWidth, [routeText(route.scope)]),
+      party(ctx, t('equipment'), columnX(2), rowTop, columnWidth, [routeText(route.equipment)])
+    )
+    doc.y = rowBottom + 16
+  }
 
-  for (const [index, line] of input.lines.entries()) {
-    // A break mid-row would separate a price from the thing it prices.
-    if (doc.y > CONTENT_BOTTOM - 40) {
-      continuationPage(ctx, input)
-      tableHeader(ctx)
+  // --- Lines, or the rate sheet in their place -----------------------------
+  if (deliveryOnly) {
+    serviceTableHeader(ctx)
+
+    for (const group of SERVICE_GROUP_ORDER) {
+      const inGroup = (input.services ?? []).filter((service) => service.group === group)
+      // An offer with no origin charges should not print an empty heading.
+      if (inGroup.length === 0) continue
+
+      // A heading stranded at the foot of a page is worse than no heading.
+      if (doc.y > CONTENT_BOTTOM - 60) {
+        continuationPage(ctx, input)
+        serviceTableHeader(ctx)
+      }
+      serviceGroupHeading(ctx, serviceGroupLabel(ctx, group))
+
+      for (const service of inGroup) {
+        if (doc.y > CONTENT_BOTTOM - 40) {
+          continuationPage(ctx, input)
+          serviceTableHeader(ctx)
+        }
+        serviceRow(ctx, service)
+      }
     }
-    tableRow(ctx, line, index + 1)
+  } else {
+    tableHeader(ctx)
+
+    for (const [index, line] of input.lines.entries()) {
+      // A break mid-row would separate a price from the thing it prices.
+      if (doc.y > CONTENT_BOTTOM - 40) {
+        continuationPage(ctx, input)
+        tableHeader(ctx)
+      }
+      tableRow(ctx, line, index + 1)
+    }
   }
 
   // --- Totals --------------------------------------------------------------
@@ -473,22 +571,35 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   const labelWidth = 150
   const valueWidth = 90
 
-  totalRow(ctx, totalsX, labelWidth, valueWidth, t('goodsSubtotal'), input.goodsSubtotal)
-  if (input.freightAmount > 0) {
-    totalRow(ctx, totalsX, labelWidth, valueWidth, t('freight'), input.freightAmount)
-  }
-  if (input.insuranceAmount > 0) {
-    totalRow(ctx, totalsX, labelWidth, valueWidth, t('insurance'), input.insuranceAmount)
-  }
-  if (input.otherCharges > 0) {
+  if (deliveryOnly) {
+    // The charges above, added up. There is no goods subtotal to print and
+    // no carriage to add to it: the carriage IS the offer.
     totalRow(
       ctx,
       totalsX,
       labelWidth,
       valueWidth,
-      input.otherChargesLabel || t('otherCharges'),
-      input.otherCharges
+      t('servicesSubtotal'),
+      input.servicesSubtotal ?? 0
     )
+  } else {
+    totalRow(ctx, totalsX, labelWidth, valueWidth, t('goodsSubtotal'), input.goodsSubtotal)
+    if (input.freightAmount > 0) {
+      totalRow(ctx, totalsX, labelWidth, valueWidth, t('freight'), input.freightAmount)
+    }
+    if (input.insuranceAmount > 0) {
+      totalRow(ctx, totalsX, labelWidth, valueWidth, t('insurance'), input.insuranceAmount)
+    }
+    if (input.otherCharges > 0) {
+      totalRow(
+        ctx,
+        totalsX,
+        labelWidth,
+        valueWidth,
+        input.otherChargesLabel || t('otherCharges'),
+        input.otherCharges
+      )
+    }
   }
   // VAT prints even at zero: a buyer and an auditor both need to see that the
   // rate was considered and found to be nil, not that it was forgotten.
@@ -982,6 +1093,134 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
   cell(money(line.lineTotal), COL.amount, 'end')
 
   doc.y = rowBottom + 7
+  rule(doc, 0.5, RULE)
+  doc.y += 7
+}
+
+/**
+ * Latin text is drawn in Helvetica, a PDF built-in, so it can only carry what
+ * WinAnsiEncoding holds — and that has no arrow. A route typed or pasted as
+ * "Door → Port", which is exactly how a forwarder writes it, would lose the
+ * arrow with no error and no mark on the page. An en dash says the same
+ * thing, survives every encoding here, and reads the right way round in
+ * Arabic, where an arrow would not.
+ */
+const ROUTE_SEPARATOR = ' – '
+
+function routeText(value: string | null | undefined): string | null {
+  if (!value) return null
+  return value.replace(/[←→⟵⟶➔➜]/g, '–')
+}
+
+/**
+ * --- The rate sheet -------------------------------------------------------
+ *
+ * A delivery offer prints charges, not goods: no line numbers, no
+ * quantities, no unit prices. What a forwarder gives instead is a service
+ * name, the basis it is charged against, and an amount, read in three bands.
+ */
+function serviceTableHeader(ctx: Ctx): void {
+  const { doc, rtl, t, place } = ctx
+  const top = doc.y
+
+  doc.rect(MARGIN, top, CONTENT_WIDTH, 15).fill(BAND)
+
+  const head = (text: string, x: number, width: number, align: 'start' | 'end', offset = 0) =>
+    drawText(doc, text, {
+      x: place(x + offset, width - offset),
+      y: top + 4.5,
+      width: width - offset,
+      align,
+      rtl,
+      size: 6.5,
+      bold: true,
+      color: MUTED,
+      characterSpacing: rtl ? 0 : 0.8,
+    })
+
+  let x = MARGIN
+  head(t('colServices'), x, SVC.name, 'start', 4)
+  x += SVC.name
+  head(t('colRateBasis'), x, SVC.basis, 'start')
+  x += SVC.basis
+  head(t('colAmount'), x, SVC.amount, 'end')
+
+  doc.y = top + 15 + 8
+}
+
+/**
+ * Which band a group is called.
+ *
+ * A switch rather than a lookup table: the test that hunts for message keys
+ * nobody asks for reads the source for `t('…')` literals, and a key reached
+ * through a record is invisible to it — it would report these three as dead
+ * and be wrong. TypeScript still checks the switch is exhaustive.
+ */
+function serviceGroupLabel(ctx: Ctx, group: ServiceGroupName): string {
+  switch (group) {
+    case 'ORIGIN':
+      return ctx.t('groupOrigin')
+    case 'MAIN_TRANSPORT':
+      return ctx.t('groupMainTransport')
+    case 'EXTRAS':
+      return ctx.t('groupExtras')
+  }
+}
+
+/** The band naming a group. Nothing is drawn for a group with no charges. */
+function serviceGroupHeading(ctx: Ctx, label: string): void {
+  const { doc, rtl, place } = ctx
+
+  drawText(doc, label, {
+    x: place(MARGIN, CONTENT_WIDTH),
+    y: doc.y,
+    width: CONTENT_WIDTH,
+    align: 'start',
+    rtl,
+    size: 7.5,
+    bold: true,
+    color: INK,
+    characterSpacing: rtl ? 0 : 0.6,
+  })
+
+  doc.y += 13
+}
+
+function serviceRow(ctx: Ctx, service: QuotationServiceInput): void {
+  const { doc, rtl, place, money } = ctx
+  const top = doc.y
+
+  const nameBottom = drawText(doc, service.name, {
+    x: place(MARGIN + 4, SVC.name - 8),
+    y: top,
+    width: SVC.name - 8,
+    align: 'start',
+    rtl,
+    size: 9.5,
+    color: INK,
+  })
+
+  drawText(doc, service.rateBasis ?? '', {
+    x: place(MARGIN + SVC.name, SVC.basis - 8),
+    y: top,
+    width: SVC.basis - 8,
+    align: 'start',
+    rtl,
+    size: 9.5,
+    color: MUTED,
+  })
+
+  drawText(doc, money(service.amount), {
+    x: place(MARGIN + SVC.name + SVC.basis, SVC.amount),
+    y: top,
+    width: SVC.amount,
+    align: 'end',
+    rtl,
+    size: 9.5,
+    color: INK,
+  })
+
+  doc.y = Math.max(nameBottom, top + 13) + 7
   rule(doc, 0.5, RULE)
   doc.y += 7
 }
