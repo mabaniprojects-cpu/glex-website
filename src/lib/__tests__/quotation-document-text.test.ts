@@ -79,6 +79,8 @@ describe('pricing message keys', () => {
     // Raising a quotation with no request behind it.
     'app/[locale]/admin/pricing/new/page.tsx',
     'components/admin/direct-quotation-form.tsx',
+    // The ITEM CODE field's suggestion list, which words its own popup.
+    'components/admin/item-code-combobox.tsx',
   ]
 
   it.each(COMPONENTS)('%s asks only for keys that exist', (relative) => {
@@ -167,9 +169,9 @@ describe('quotation document message keys', () => {
     LOCALES.map((locale) => [
       locale,
       (
-        JSON.parse(
-          readFileSync(path.join(ROOT, '..', 'messages', locale + '.json'), 'utf8')
-        ) as { quotationDocument: Record<string, string> }
+        JSON.parse(readFileSync(path.join(ROOT, '..', 'messages', locale + '.json'), 'utf8')) as {
+          quotationDocument: Record<string, string>
+        }
       ).quotationDocument,
     ])
   ) as Record<(typeof LOCALES)[number], Record<string, string>>

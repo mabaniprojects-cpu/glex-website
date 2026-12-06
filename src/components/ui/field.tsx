@@ -71,7 +71,7 @@ export function FieldLabel({
 }) {
   const { id } = useField()
   return (
-    <label htmlFor={id} className={cn('text-sm font-medium text-glex-green-900', className)}>
+    <label htmlFor={id} className={cn('text-glex-green-900 text-sm font-medium', className)}>
       {children}
       {required ? (
         <span className="ms-1 text-red-600" aria-hidden="true">
@@ -85,7 +85,7 @@ export function FieldLabel({
 export function FieldDescription({ children }: { children: React.ReactNode }) {
   const { descriptionId } = useField()
   return (
-    <p id={descriptionId} className="text-sm text-glex-green-800/70">
+    <p id={descriptionId} className="text-glex-green-800/70 text-sm">
       {children}
     </p>
   )
@@ -99,7 +99,12 @@ const controlClasses = cn(
   'aria-[invalid=true]:border-red-600'
 )
 
-function useControlProps() {
+/**
+ * The `id` and `aria-*` a control needs to be tied to its own label, hint and
+ * error. Exported so a control built elsewhere - a combobox, say - can sit
+ * inside a `Field` and be labelled by it exactly like the primitives below.
+ */
+export function useFieldControlProps() {
   const { id, descriptionId, errorId, hasError } = useField()
   return {
     id,
@@ -107,6 +112,8 @@ function useControlProps() {
     'aria-describedby': cn(descriptionId, hasError && errorId) || undefined,
   }
 }
+
+const useControlProps = useFieldControlProps
 
 export const FieldInput = React.forwardRef<
   HTMLInputElement,

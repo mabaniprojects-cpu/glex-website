@@ -565,7 +565,17 @@
     "marginRate": "Profit margin (%)",
     "marginRateHint": "Added to each cost price. Never shown on the quotation.",
     "costSubtotal": "Goods at cost",
-    "marginLine": "Margin {rate}%"
+    "marginLine": "Margin {rate}%",
+    "lookupLabel": "Item suggestions",
+    "lookupSearching": "Searching…",
+    "lookupEmpty": "No match — this will be entered as a new item",
+    "lookupCatalogue": "Catalogue",
+    "lookupHistory": "Quoted before",
+    "lookupHint": "Type a code or a name to reuse an item quoted before. Every field stays editable.",
+    "lastCost": "Last cost",
+    "useLastCost": "Use",
+    "useLastCostFor": "Use the last cost for {item}",
+    "lastCostCurrencyMismatch": "this offer is in {currency}"
   },
   "tracking": {
     "title": "Shipment Tracking",

@@ -5,6 +5,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import * as React from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
+import { ItemCodeCombobox } from '@/components/admin/item-code-combobox'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/field'
 import { useRouter } from '@/i18n/navigation'
 import { createDirectQuotation } from '@/lib/actions/direct-quotation-actions'
+import type { ItemSuggestion } from '@/lib/item-lookup'
 import {
   directQuotationSchema,
   INCOTERM_OPTIONS,
@@ -51,6 +53,7 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
     control,
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<DirectQuotationInput>({
     resolver: zodResolver(directQuotationSchema),
@@ -72,6 +75,22 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
   })
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
+
+  /**
+   * Choosing a suggestion fills only the three fields that identify the item.
+   *
+   * Quantity belongs to this enquiry and the specification is whatever this
+   * client asked for; neither is part of the item's history, and carrying them
+   * over would quietly put another client's figures on this offer.
+   */
+  function fillFromSuggestion(index: number, suggestion: ItemSuggestion) {
+    setValue(`items.${index}.itemCode` as const, suggestion.code ?? '', { shouldDirty: true })
+    setValue(`items.${index}.name` as const, suggestion.name, {
+      shouldDirty: true,
+      shouldValidate: true,
+    })
+    setValue(`items.${index}.unit` as const, suggestion.unit, { shouldDirty: true })
+  }
 
   // Picking a client on file replaces the typed company; the contact fields
   // stay, because the person who telephoned is rarely on the organization.
@@ -202,7 +221,11 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
 
                 <Field className="sm:col-span-2">
                   <FieldLabel>{t('itemCode')}</FieldLabel>
-                  <FieldInput dir="ltr" {...register(`items.${index}.itemCode` as const)} />
+                  <ItemCodeCombobox
+                    registration={register(`items.${index}.itemCode` as const)}
+                    onSelect={(suggestion) => fillFromSuggestion(index, suggestion)}
+                  />
+                  <FieldDescription>{t('lookupHint')}</FieldDescription>
                 </Field>
 
                 <Field className="sm:col-span-2">
@@ -224,7 +247,14 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
             type="button"
             variant="outline"
             onClick={() =>
-              append({ name: '', quantity: 1, unit: 'PIECE', itemCode: '', brand: '', specification: '' })
+              append({
+                name: '',
+                quantity: 1,
+                unit: 'PIECE',
+                itemCode: '',
+                brand: '',
+                specification: '',
+              })
             }
           >
             <Plus className="size-4" aria-hidden="true" />

@@ -1,13 +1,15 @@
 'use client'
 
 import { Calculator, Plus, Save, Trash2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldInput, FieldLabel, FieldSelect } from '@/components/ui/field'
 import { useRouter } from '@/i18n/navigation'
 import { localeLabels, locales } from '@/i18n/routing'
+import { lookupLastCosts } from '@/lib/actions/item-lookup-actions'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
+import type { LastCost } from '@/lib/item-lookup'
 import {
   computeDeliveryTotals,
   computeTotals,
@@ -17,6 +19,7 @@ import {
   SERVICE_GROUP_ORDER,
   type ServiceGroupName,
 } from '@/lib/quotation-pricing'
+import { formatDate } from '@/lib/utils'
 
 /**
  * Where a quotation is actually built.
@@ -82,11 +85,14 @@ function initialAmount(value: number | null): string {
 
 export function RfqPricingPanel({
   reference,
+  rfqId,
   items,
   draft,
   requestedIncoterm,
 }: {
   reference: string
+  /** Used only to keep this file out of its own cost history. */
+  rfqId: string
   items: PricingItem[]
   draft: PricingDraft | null
   /** What the client asked for, offered as the default when nothing is set. */
@@ -97,6 +103,7 @@ export function RfqPricingPanel({
   const common = useTranslations('common')
   const rfqT = useTranslations('rfq')
   const incotermT = useTranslations('incoterms')
+  const locale = useLocale()
 
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
@@ -105,6 +112,41 @@ export function RfqPricingPanel({
   const [prices, setPrices] = React.useState<Record<string, string>>(() =>
     Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
   )
+
+  /**
+   * The last cost the desk set against each line on this screen, keyed by the
+   * line's own id.
+   *
+   * Looked up rather than carried in with the page: it is a convenience, and a
+   * slow or failed lookup must leave the panel fully usable. Nothing is filled
+   * in automatically either - a cost is offered, with its date beside it, and
+   * the desk decides whether a figure from that long ago still holds.
+   */
+  const [lastCosts, setLastCosts] = React.useState<Record<string, LastCost>>({})
+
+  // A stable dependency: the prop array is a new object on every render of the
+  // parent, and depending on it directly would re-query on each one.
+  const linesKey = JSON.stringify(
+    items.map((item) => [item.id, item.itemCode?.trim() ?? '', item.name])
+  )
+
+  React.useEffect(() => {
+    const lines = (JSON.parse(linesKey) as [string, string, string][]).map(([key, code, name]) => ({
+      key,
+      code: code || null,
+      name,
+    }))
+    if (lines.length === 0) return
+
+    let cancelled = false
+    void lookupLastCosts({ lines, excludeRfqId: rfqId }).then((result) => {
+      if (cancelled || !result.ok) return
+      setLastCosts(Object.fromEntries(result.costs.map((cost) => [cost.key, cost])))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [linesKey, rfqId])
   const [currency, setCurrency] = React.useState(draft?.currency ?? 'USD')
   const [documentLanguage, setDocumentLanguage] = React.useState(draft?.documentLanguage ?? 'en')
   const [freight, setFreight] = React.useState(initialAmount(draft?.freightAmount ?? null))
@@ -301,6 +343,8 @@ export function RfqPricingPanel({
               {items.map((item, index) => {
                 const lineTotal = totals.lineTotals[index]
                 const selling = totals.sellingPrices[index]
+                const lastCost = lastCosts[item.id]
+                const reusable = lastCost?.currency === currency
                 return (
                   <tr key={item.id} className="border-border-subtle border-b align-middle">
                     <td className="text-foreground-muted py-3 pe-3 text-xs tabular-nums">
@@ -327,6 +371,33 @@ export function RfqPricingPanel({
                         }
                         className="border-glex-green-700 focus-visible:ring-glex-green-700 bg-surface w-32 rounded-lg border px-2 py-1 text-end tabular-nums focus-visible:ring-2 focus-visible:outline-none"
                       />
+                      {lastCost ? (
+                        <span className="text-foreground-muted mt-1 flex flex-wrap items-baseline justify-end gap-x-2 text-xs">
+                          <span className="tabular-nums">
+                            {t('lastCost')} {lastCost.currency}{' '}
+                            {formatUnitPrice(Number(lastCost.amount), locale)} ·{' '}
+                            {formatDate(lastCost.at, locale, { dateStyle: 'medium' })}
+                          </span>
+                          {reusable ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPrices((current) => ({ ...current, [item.id]: lastCost.amount }))
+                              }
+                              aria-label={t('useLastCostFor', { item: item.name })}
+                              className="text-glex-green-700 hover:text-glex-green-900 shrink-0 font-medium underline underline-offset-2"
+                            >
+                              {t('useLastCost')}
+                            </button>
+                          ) : (
+                            /* Dropping a figure from another currency into this
+                               offer is the one mistake this feature must not
+                               make easy, so the button is withheld and the
+                               mismatch is named instead. */
+                            <span>{t('lastCostCurrencyMismatch', { currency })}</span>
+                          )}
+                        </span>
+                      ) : null}
                     </td>
                     {/* What the client will actually be charged. Shown beside
                       the cost so the desk can see the margin working rather

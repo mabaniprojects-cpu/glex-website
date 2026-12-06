@@ -565,7 +565,17 @@
     "marginRate": "Marge bénéficiaire (%)",
     "marginRateHint": "Ajoutée à chaque prix de revient. N'apparaît jamais sur le devis.",
     "costSubtotal": "Marchandises au prix de revient",
-    "marginLine": "Marge {rate} %"
+    "marginLine": "Marge {rate} %",
+    "lookupLabel": "Suggestions d'articles",
+    "lookupSearching": "Recherche…",
+    "lookupEmpty": "Aucune correspondance — sera saisi comme nouvel article",
+    "lookupCatalogue": "Catalogue",
+    "lookupHistory": "Déjà coté",
+    "lookupHint": "Saisissez un code ou un nom pour réutiliser un article déjà coté. Tous les champs restent modifiables.",
+    "lastCost": "Dernier prix de revient",
+    "useLastCost": "Utiliser",
+    "useLastCostFor": "Utiliser le dernier prix de revient pour {item}",
+    "lastCostCurrencyMismatch": "cette offre est en {currency}"
   },
   "tracking": {
     "title": "Suivi des expéditions",

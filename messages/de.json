@@ -565,7 +565,17 @@
     "marginRate": "Gewinnmarge (%)",
     "marginRateHint": "Wird auf jeden Einkaufspreis aufgeschlagen. Erscheint nie im Angebot.",
     "costSubtotal": "Ware zum Einkaufspreis",
-    "marginLine": "Marge {rate}%"
+    "marginLine": "Marge {rate}%",
+    "lookupLabel": "Artikelvorschläge",
+    "lookupSearching": "Suche läuft…",
+    "lookupEmpty": "Kein Treffer – wird als neuer Artikel erfasst",
+    "lookupCatalogue": "Katalog",
+    "lookupHistory": "Früher angeboten",
+    "lookupHint": "Artikelnummer oder Bezeichnung eingeben, um einen früher angebotenen Artikel zu übernehmen. Alle Felder bleiben änderbar.",
+    "lastCost": "Letzter Einstandspreis",
+    "useLastCost": "Übernehmen",
+    "useLastCostFor": "Letzten Einstandspreis für {item} übernehmen",
+    "lastCostCurrencyMismatch": "dieses Angebot lautet auf {currency}"
   },
   "tracking": {
     "title": "Sendungsverfolgung",

@@ -118,6 +118,7 @@ export default async function AdminPricingWorkspacePage({
 
       <RfqPricingPanel
         reference={rfq.reference}
+        rfqId={rfq.id}
         requestedIncoterm={rfq.incoterm}
         items={rfq.items.map((item) => ({
           id: item.id,

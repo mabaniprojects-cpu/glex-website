@@ -565,7 +565,17 @@
     "marginRate": "利润率（%）",
     "marginRateHint": "加在每项成本价之上。绝不显示在报价单上。",
     "costSubtotal": "货品成本小计",
-    "marginLine": "利润 {rate}%"
+    "marginLine": "利润 {rate}%",
+    "lookupLabel": "货品建议",
+    "lookupSearching": "搜索中…",
+    "lookupEmpty": "无匹配项 — 将作为新货品录入",
+    "lookupCatalogue": "产品目录",
+    "lookupHistory": "此前报价",
+    "lookupHint": "输入货品编码或名称即可复用此前报价的货品。所有字段仍可修改。",
+    "lastCost": "上次成本价",
+    "useLastCost": "使用",
+    "useLastCostFor": "使用 {item} 的上次成本价",
+    "lastCostCurrencyMismatch": "本报价以 {currency} 计价"
   },
   "tracking": {
     "title": "货运追踪",

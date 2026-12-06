@@ -565,7 +565,17 @@
     "marginRate": "هامش الربح (%)",
     "marginRateHint": "يُضاف إلى سعر التكلفة لكل بند. لا يظهر في عرض السعر إطلاقًا.",
     "costSubtotal": "البضاعة بسعر التكلفة",
-    "marginLine": "هامش الربح {rate}%"
+    "marginLine": "هامش الربح {rate}%",
+    "lookupLabel": "اقتراحات الأصناف",
+    "lookupSearching": "جارٍ البحث…",
+    "lookupEmpty": "لا يوجد تطابق — سيُسجَّل كصنف جديد",
+    "lookupCatalogue": "الكتالوج",
+    "lookupHistory": "عُرض سابقًا",
+    "lookupHint": "اكتب رمز الصنف أو اسمه لإعادة استخدام صنف عُرض سابقًا. تبقى جميع الحقول قابلة للتعديل.",
+    "lastCost": "آخر تكلفة",
+    "useLastCost": "استخدام",
+    "useLastCostFor": "استخدام آخر تكلفة لـ {item}",
+    "lastCostCurrencyMismatch": "هذا العرض بعملة {currency}"
   },
   "tracking": {
     "title": "تتبّع الشحنات",
