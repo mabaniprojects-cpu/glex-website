@@ -586,8 +586,12 @@
     "extract": "读取此文件",
     "extracting": "读取中…",
     "extractFailed": "无法读取该文件，请手动输入数值。",
+    "extractNotAQuotation": "这不是报价单，而是其他类型的文件。请改为上传供应商的报价单。",
+    "extractUnreadable": "无法读取该文件。请向供应商索取原始 PDF，而不是照片。",
+    "extractTooLarge": "该文件过大，无法读取。请向供应商索取较小的文件。",
     "reviewTitle": "文件内容",
     "reviewCounts": "可应用 {ready} 项 · 需手动输入 {refused} 项",
+    "reviewWarned": "{count, plural, other {有 # 项数值与其行小计不符}}——已取消勾选，请核对",
     "reviewHint": "点击应用前不会保存任何内容。",
     "documentValidity": "有效期",
     "applyFigures": "{count, plural, =0 {无可应用项} other {应用 # 项}}",
@@ -599,8 +603,10 @@
     "refusedCurrencyUnknown": "未注明币种",
     "refusedUnreadable": "无法确认该数值",
     "refusedNoAmount": "文件中无价格",
+    "refusedZero": "价格为零——供应商未对此项报价",
     "refusedNoName": "无描述",
     "refusedNoMatch": "请求中无对应项",
+    "warnedReconcile": "数量 × 单价不等于行小计——请核对应采用哪个价格",
     "currencyFromDocument": "本报价尚未设定币种，现按文件中的 {currency} 计价。"
   },
   "tracking": {

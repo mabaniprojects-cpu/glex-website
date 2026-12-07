@@ -11,7 +11,11 @@ import {
   type RefusalReason,
   type RequestLine,
 } from '@/lib/ai/document-extraction'
-import { applyExtraction, extractRfqDocument } from '@/lib/actions/extraction-actions'
+import {
+  applyExtraction,
+  extractRfqDocument,
+  type ExtractionResult,
+} from '@/lib/actions/extraction-actions'
 import { cn } from '@/lib/utils'
 
 /**
@@ -77,6 +81,8 @@ export function ExtractionReview({
         return t('refusedUnreadable')
       case 'no_amount':
         return t('refusedNoAmount')
+      case 'zero_amount':
+        return t('refusedZero')
       case 'no_description':
         return t('refusedNoName')
     }
@@ -101,17 +107,53 @@ export function ExtractionReview({
 
   const total = applicableGoods.length + applicableServices.length
 
+  /**
+   * What went wrong, in the words that lead to the right next step.
+   *
+   * "Could not be read" used to cover a legible invoice as well as a bad
+   * scan, which sends the desk to re-scan a file that was never at fault.
+   */
+  function failure(key: Extract<ExtractionResult, { ok: false }>['error']): string {
+    switch (key) {
+      case 'not_a_quotation':
+        return t('extractNotAQuotation')
+      case 'unreadable':
+        return t('extractUnreadable')
+      case 'too_large':
+        return t('extractTooLarge')
+      default:
+        return t('extractFailed')
+    }
+  }
+
   async function onExtract() {
     setBusy(true)
     setError(null)
     const result = await extractRfqDocument({ reference, attachmentId })
     setBusy(false)
     if (!result.ok) {
-      setError(t('extractFailed'))
+      setError(failure(result.error))
       return
     }
+
+    /**
+     * A line whose figures do not reconcile starts unticked.
+     *
+     * It is not refused - the price is readable and in the right currency, and
+     * the desk may well be right to apply it. But Toyota Gibraltar's sheet
+     * prints a list price above a net total, and whichever of the two is
+     * meant, nobody should apply it without having looked. Seeded here rather
+     * than in an effect, so the list renders settled on first paint.
+     */
+    const seedCurrency = offerCurrency ?? result.proposal.currency
+    const seedReview = seedCurrency ? reviewProposal(result.proposal, seedCurrency) : null
+    const unchecked = new Set<string>()
+    seedReview?.goods.forEach((entry, index) => {
+      if (entry.verdict.accept && entry.warnings.length > 0) unchecked.add('g' + index)
+    })
+
     setProposal(result.proposal)
-    setSkipped(new Set())
+    setSkipped(unchecked)
   }
 
   async function onApply() {
@@ -206,6 +248,12 @@ export function ExtractionReview({
         {t('reviewCounts', { ready: total, refused: reviewed?.refused ?? 0 })}
       </p>
 
+      {reviewed && reviewed.warned > 0 ? (
+        <p className="mt-1 text-xs font-medium text-amber-700">
+          {t('reviewWarned', { count: reviewed.warned })}
+        </p>
+      ) : null}
+
       {reviewed && reviewed.goods.length > 0 ? (
         <ul className="mt-3 space-y-1.5">
           {reviewed.goods.map((entry, index) => {
@@ -213,6 +261,7 @@ export function ExtractionReview({
             const match = matches[index]
             const unmatched = entry.verdict.accept && !match?.itemId
             const blocked = !entry.verdict.accept || unmatched
+            const warned = !blocked && entry.warnings.length > 0
             return (
               <li
                 key={key}
@@ -220,7 +269,9 @@ export function ExtractionReview({
                   'flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs',
                   blocked
                     ? 'border-border-subtle bg-surface opacity-70'
-                    : 'border-glex-green-200 bg-white'
+                    : warned
+                      ? 'border-amber-300 bg-amber-50'
+                      : 'border-glex-green-200 bg-white'
                 )}
               >
                 <input
@@ -243,6 +294,8 @@ export function ExtractionReview({
                     <span className="font-medium text-red-700">{reason(entry.verdict.reason)}</span>
                   ) : unmatched ? (
                     <span className="font-medium text-amber-700">{t('refusedNoMatch')}</span>
+                  ) : warned ? (
+                    <span className="font-medium text-amber-700">{t('warnedReconcile')}</span>
                   ) : (
                     <span className="text-foreground-muted">
                       {t(match!.on === 'code' ? 'matchedOnCode' : 'matchedOnName')}

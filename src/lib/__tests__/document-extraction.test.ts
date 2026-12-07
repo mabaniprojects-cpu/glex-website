@@ -11,6 +11,9 @@ import {
   MAX_DECIMALS,
   normaliseCurrency,
   parseAmount,
+  reconciles,
+  isZeroAmount,
+  EXTRACTION_PROMPT,
 } from '@/lib/ai/document-extraction'
 
 /**
@@ -564,5 +567,278 @@ describe('matchGoodsToRequest', () => {
       ]
     )
     expect(matches.map((m) => m.itemId)).toEqual(['a', 'b', null])
+  })
+})
+
+// --- Defects found by running six real documents through the extraction -----
+
+/**
+ * The four sections below each come from one document in that set. Every
+ * figure is the one the document printed; none of them is invented, because
+ * the point of each test is that the rule it guards was written after a real
+ * document walked through the old one unchallenged.
+ */
+
+describe('a currency mark where an ISO code belongs', () => {
+  /**
+   * Richardson Supply's sheet prints "US$" in the price column and no ISO
+   * code anywhere on the page. Under the old rule every line on it was
+   * refused as currency_unknown - a true statement about the schema and a
+   * false one about the document.
+   */
+  it('reads US$ as USD', () => {
+    expect(normaliseCurrency('US$')).toBe('USD')
+    expect(normaliseCurrency('us$')).toBe('USD')
+    expect(normaliseCurrency(' US $ ')).toBe('USD')
+  })
+
+  it('reads the marks that mean one currency only', () => {
+    expect(normaliseCurrency('€')).toBe('EUR')
+    expect(normaliseCurrency('£')).toBe('GBP')
+    expect(normaliseCurrency('RMB')).toBe('CNY')
+  })
+
+  /**
+   * A bare dollar sign is USD, CAD, AUD, SGD and more; the riyal symbol and
+   * the word serve Saudi, Qatar, Oman, Yemen and Iran, and Gulf suppliers are
+   * who sends us documents. Refusing costs the desk three keystrokes. Guessing
+   * costs a mispriced offer nobody can see.
+   */
+  it('still refuses a mark that names more than one currency', () => {
+    expect(normaliseCurrency('$')).toBeNull()
+    expect(normaliseCurrency('﷼')).toBeNull()
+    expect(normaliseCurrency('SR')).toBeNull()
+    expect(normaliseCurrency('riyals')).toBeNull()
+  })
+
+  it('does not let a three-letter alias through as its own currency', () => {
+    // RMB would otherwise pass the ISO test and be compared against CNY as
+    // though the two were different currencies.
+    expect(normaliseCurrency('RMB')).not.toBe('RMB')
+  })
+})
+
+describe('a quoted item priced at zero', () => {
+  const declined = {
+    itemCode: '31-4400',
+    description: 'Regret No Offer',
+    quantity: parseAmount('1'),
+    unit: 'EA',
+    unitPrice: parseAmount('0.00'),
+    lineTotal: parseAmount('0.00'),
+  }
+
+  it('recognises zero however it is printed', () => {
+    expect(isZeroAmount('0')).toBe(true)
+    expect(isZeroAmount('0.00')).toBe(true)
+    expect(isZeroAmount('0.0000')).toBe(true)
+    expect(isZeroAmount('-0.00')).toBe(true)
+    expect(isZeroAmount('0.01')).toBe(false)
+    expect(isZeroAmount('10.00')).toBe(false)
+  })
+
+  /**
+   * Richardson Supply's way of saying they will not supply an item is to list
+   * it at 0.00. Applied as a cost, the item leaves here priced at the margin
+   * on nothing - a giveaway, with nothing on the screen to show it.
+   */
+  it('refuses it rather than applying a cost of nothing', () => {
+    const verdict = goodsLineVerdict(declined, 'USD', 'USD')
+    expect(verdict.accept).toBe(false)
+    if (!verdict.accept) expect(verdict.reason).toBe('zero_amount')
+  })
+
+  /**
+   * Not the same rule for a freight charge. A forwarder listing a charge at
+   * nil is stating that it is included elsewhere on the sheet, and applying
+   * nil is the correct reading of that.
+   */
+  it('accepts a freight charge stated as nil', () => {
+    const verdict = serviceLineVerdict(
+      {
+        group: 'EXTRAS',
+        name: 'Terminal handling - included',
+        rateBasis: 'Shipment',
+        amount: parseAmount('0.00'),
+        currency: 'USD',
+      },
+      'USD',
+      'USD'
+    )
+    expect(verdict.accept).toBe(true)
+  })
+})
+
+describe('a line that does not reconcile', () => {
+  /**
+   * Toyota Gibraltar's sheet prints a unit price of 2,855,000 against a line
+   * total of 2,769,350 for a quantity of one. Both figures are real: one is
+   * the list price and one is what they will actually charge. Nothing in the
+   * layout says which is which, and taken as a cost the gross one carries a
+   * 3% error into every price quoted from it.
+   */
+  it('flags a list price sitting above a net total', () => {
+    expect(
+      reconciles({
+        quantity: parseAmount('1'),
+        unitPrice: parseAmount('2,855,000'),
+        lineTotal: parseAmount('2,769,350'),
+      })
+    ).toBe(false)
+  })
+
+  it('accepts a line that multiplies out', () => {
+    expect(
+      reconciles({
+        quantity: parseAmount('2,205'),
+        unitPrice: parseAmount('22.8047'),
+        lineTotal: parseAmount('50284.36'),
+      })
+    ).toBe(true)
+  })
+
+  /**
+   * A supplier who prints a rounded unit price and totals from the full one is
+   * consistent, not wrong. 2,205 x 23.94 is 52,788.57 on the page but the
+   * total was struck from 23.9449, so the tolerance has to carry the quantity:
+   * half a halala on the unit price is five riyals across the line.
+   */
+  it('allows what rounding the printed unit price can explain', () => {
+    expect(
+      reconciles({
+        quantity: parseAmount('2,205'),
+        unitPrice: parseAmount('23.94'),
+        lineTotal: parseAmount('52798.50'),
+      })
+    ).toBe(true)
+  })
+
+  it('does not stretch that tolerance to cover a different price', () => {
+    expect(
+      reconciles({
+        quantity: parseAmount('2,205'),
+        unitPrice: parseAmount('23.94'),
+        lineTotal: parseAmount('50284.36'),
+      })
+    ).toBe(false)
+  })
+
+  it('says nothing when a figure is missing', () => {
+    expect(
+      reconciles({
+        quantity: parseAmount('1'),
+        unitPrice: parseAmount('2,855,000'),
+        lineTotal: parseAmount(''),
+      })
+    ).toBeNull()
+    expect(
+      reconciles({
+        quantity: parseAmount(''),
+        unitPrice: parseAmount('45.00'),
+        lineTotal: parseAmount('450.00'),
+      })
+    ).toBeNull()
+  })
+
+  /**
+   * It is a warning and not a refusal. The price is readable and in the right
+   * currency, and the desk may well be right to apply it - but not without
+   * having looked at which of the two prices the supplier meant.
+   */
+  it('is reported beside the line without blocking it', () => {
+    const toyota: Extraction = {
+      documentKind: 'GOODS',
+      supplierName: 'Toyota Gibraltar Stockholdings',
+      documentReference: 'Quotation',
+      issuedOn: null,
+      currency: 'USD',
+      validity: null,
+      goodsLines: [
+        {
+          itemCode: null,
+          description: 'Toyota Land Cruiser Hard Top',
+          quantity: '1',
+          unit: 'unit',
+          unitPrice: '2,855,000',
+          lineTotal: '2,769,350',
+        },
+        {
+          itemCode: null,
+          description: 'Spare wheel carrier',
+          quantity: '2',
+          unit: 'unit',
+          unitPrice: '150.00',
+          lineTotal: '300.00',
+        },
+      ],
+      serviceLines: [],
+      notes: [],
+    }
+
+    const reviewed = reviewProposal(toProposal(toyota), 'USD')
+    expect(reviewed.goods[0].verdict.accept).toBe(true)
+    expect(reviewed.goods[0].warnings).toEqual(['does_not_reconcile'])
+    expect(reviewed.goods[1].warnings).toEqual([])
+    expect(reviewed.warned).toBe(1)
+    expect(reviewed.refused).toBe(0)
+  })
+
+  it('does not warn twice about a line it has already refused', () => {
+    const reviewed = reviewProposal(
+      toProposal({
+        documentKind: 'GOODS',
+        supplierName: null,
+        documentReference: null,
+        issuedOn: null,
+        currency: 'SAR',
+        validity: null,
+        goodsLines: [
+          {
+            itemCode: null,
+            description: 'Regret No Offer',
+            quantity: '1',
+            unit: 'EA',
+            unitPrice: '0.00',
+            lineTotal: '125.00',
+          },
+        ],
+        serviceLines: [],
+        notes: [],
+      }),
+      'SAR'
+    )
+    expect(reviewed.goods[0].verdict.accept).toBe(false)
+    expect(reviewed.goods[0].warnings).toEqual([])
+    expect(reviewed.warned).toBe(0)
+  })
+})
+
+describe('a document that is not a quotation', () => {
+  /**
+   * The AWB customs invoice and the shipping bundle in the test set were both
+   * read perfectly and both correctly classified as not a quotation. The old
+   * single UNKNOWN kind meant the desk was told the document could not be
+   * read, which sends someone to re-scan a file that was never at fault.
+   */
+  const base = {
+    supplierName: 'Al Jazeera Freight',
+    documentReference: 'AWB 157-12345678',
+    issuedOn: null,
+    currency: null,
+    validity: null,
+    goodsLines: [],
+    serviceLines: [],
+    notes: [],
+  }
+
+  it('keeps a legible non-quotation apart from one that could not be read', () => {
+    expect(toProposal({ ...base, documentKind: 'OTHER' }).documentKind).toBe('OTHER')
+    expect(toProposal({ ...base, documentKind: 'ILLEGIBLE' }).documentKind).toBe('ILLEGIBLE')
+  })
+
+  it('tells the model which is which', () => {
+    expect(EXTRACTION_PROMPT).toContain('OTHER:')
+    expect(EXTRACTION_PROMPT).toContain('ILLEGIBLE:')
+    expect(EXTRACTION_PROMPT).not.toContain('UNKNOWN')
   })
 })

@@ -45,7 +45,16 @@ export type ExtractionResult =
   | { ok: true; proposal: ExtractionProposal }
   | {
       ok: false
-      error: 'validation' | 'not_found' | 'not_configured' | 'too_large' | 'unreadable' | 'server'
+      error:
+        | 'validation'
+        | 'not_found'
+        | 'not_configured'
+        | 'too_large'
+        /** The document was read, and it is not a quotation. */
+        | 'not_a_quotation'
+        /** The document could not be read. */
+        | 'unreadable'
+        | 'server'
     }
 
 export async function extractRfqDocument(input: unknown): Promise<ExtractionResult> {
@@ -101,12 +110,24 @@ export async function extractRfqDocument(input: unknown): Promise<ExtractionResu
 
     const proposal = toProposal(result.object)
 
-    if (
-      proposal.documentKind === 'UNKNOWN' &&
-      proposal.goods.length === 0 &&
-      proposal.services.length === 0
-    ) {
+    /**
+     * Two different outcomes, which used to share one message.
+     *
+     * The AWB customs invoice and the shipping bundle in our own test set were
+     * both read correctly and both classified as not-a-quotation - and the
+     * desk was told the document could not be read. That sends someone to
+     * re-scan a file that was never the problem. Only an illegible document
+     * gets that message now; a legible one that is not an offer says so.
+     *
+     * The emptiness test stays: a document the model labelled but still took
+     * lines from is worth showing, and the desk can discard it in one click.
+     */
+    const empty = proposal.goods.length === 0 && proposal.services.length === 0
+    if (proposal.documentKind === 'ILLEGIBLE' && empty) {
       return { ok: false, error: 'unreadable' }
+    }
+    if (proposal.documentKind === 'OTHER' && empty) {
+      return { ok: false, error: 'not_a_quotation' }
     }
 
     /**

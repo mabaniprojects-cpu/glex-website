@@ -586,8 +586,12 @@
     "extract": "Read this document",
     "extracting": "Reading…",
     "extractFailed": "The document could not be read. Enter the figures by hand.",
+    "extractNotAQuotation": "This is not a quotation — it reads as another kind of document. Attach the supplier’s offer instead.",
+    "extractUnreadable": "This document could not be read. Ask the supplier for the original PDF rather than a photograph.",
+    "extractTooLarge": "This document is too large to read. Ask the supplier for a smaller file.",
     "reviewTitle": "What the document says",
     "reviewCounts": "{ready} ready to apply · {refused} need typing",
+    "reviewWarned": "{count, plural, one {# figure does not match its line total} other {# figures do not match their line totals}} — left unticked for you to check",
     "reviewHint": "Nothing is saved until you apply.",
     "documentValidity": "Validity",
     "applyFigures": "{count, plural, =0 {Apply nothing} one {Apply # figure} other {Apply # figures}}",
@@ -599,8 +603,10 @@
     "refusedCurrencyUnknown": "no currency stated",
     "refusedUnreadable": "could not read this figure",
     "refusedNoAmount": "no price on the document",
+    "refusedZero": "priced at zero — the supplier did not offer this",
     "refusedNoName": "no description",
     "refusedNoMatch": "no matching line in the request",
+    "warnedReconcile": "quantity × unit price does not come to the line total — check which price applies",
     "currencyFromDocument": "This offer has no currency yet, so it is being priced in {currency}, from the document."
   },
   "tracking": {

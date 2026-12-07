@@ -28,8 +28,17 @@ import { z } from 'zod'
  * invisible until a client has the offer.
  */
 
-/** What kind of document this is, which decides where its rows go. */
-export const DOCUMENT_KINDS = ['GOODS', 'FREIGHT', 'UNKNOWN'] as const
+/**
+ * What kind of document this is, which decides where its rows go.
+ *
+ * `OTHER` and `ILLEGIBLE` are kept apart because they are different facts
+ * about the world and call for different actions. An air waybill or a customs
+ * invoice is `OTHER`: perfectly legible, correctly refused, and the desk
+ * should attach the quotation instead. A photograph of a fax is `ILLEGIBLE`:
+ * the desk should ask the supplier for the file. Telling someone their clean
+ * PDF "could not be read" sends them looking for a fault that is not there.
+ */
+export const DOCUMENT_KINDS = ['GOODS', 'FREIGHT', 'OTHER', 'ILLEGIBLE'] as const
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
 
 /** Matches `ServiceGroup` in the schema, so a freight row lands in the right band. */
@@ -93,7 +102,9 @@ WHAT YOU MUST NOT INVENT
 DOCUMENT KIND
 - GOODS: an offer to sell materials - item lines with quantities and unit prices.
 - FREIGHT: a forwarder's or carrier's rate sheet - charges for moving cargo.
-- UNKNOWN: anything else, or a document you cannot read with confidence. Return UNKNOWN with empty line arrays rather than guessing.
+- OTHER: a legible document that is not a quotation - an invoice, an air waybill, a customs declaration, a packing list, a catalogue, a letter. Return OTHER with empty line arrays. Do not treat an invoice's prices as an offer.
+- ILLEGIBLE: a document whose figures you cannot read with confidence - a poor scan, a photograph, a page cut off. Return ILLEGIBLE with empty line arrays rather than guessing.
+Judge these two by the document, not by whether you found lines: a clean invoice is OTHER even though it has prices on it, and a blurred quotation is ILLEGIBLE even though you can tell it is one.
 
 FREIGHT GROUPS
 - ORIGIN: charges at the loading end - handling, customs clearance, inland haulage to the port, documentation at origin.
@@ -104,7 +115,7 @@ When a charge could sit in two bands, choose EXTRAS. A misfiled charge is easier
 NOTES
 Record conditions that change what the price means: validity, metal or fuel price escalation, surcharges, exclusions, minimum quantities. Quote them close to the document's wording.
 
-If the document is a scan too poor to read, return UNKNOWN with empty arrays. Do not attempt a partial reading.`
+If the document is a scan too poor to read, return ILLEGIBLE with empty arrays. Do not attempt a partial reading.`
 
 /**
  * A number as the document printed it, and as a plain decimal string.
@@ -174,10 +185,139 @@ export function parseAmount(input: string | null | undefined): ParsedAmount {
   return { raw, value: (negative ? '-' : '') + digits, reason: 'ok' }
 }
 
-/** A currency code, only when the document gave a real one. */
+/**
+ * What a document may print where an ISO code belongs.
+ *
+ * Only marks that name exactly one currency. A bare `$` is deliberately
+ * absent: it is USD, CAD, AUD, SGD and more besides, and this module does not
+ * guess at money. `US$` is not a guess - Richardson Supply's sheet prints it
+ * and carries no ISO code anywhere, and without this entry every line on it is
+ * refused as `currency_unknown`, which is a true statement about the schema
+ * and a false one about the document.
+ *
+ * Keys are upper-case with all spacing removed, matching what
+ * `normaliseCurrency` compares against.
+ */
+const CURRENCY_MARKS: Record<string, string> = {
+  US$: 'USD',
+  'U.S.$': 'USD',
+  USD$: 'USD',
+  USDOLLAR: 'USD',
+  USDOLLARS: 'USD',
+  '€': 'EUR',
+  'EUR€': 'EUR',
+  EURO: 'EUR',
+  EUROS: 'EUR',
+  '£': 'GBP',
+  'GBP£': 'GBP',
+  STG: 'GBP',
+  'SAR﷼': 'SAR',
+  RMB: 'CNY',
+}
+
+/**
+ * Why there is no riyal here.
+ *
+ * `﷼`, `SR` and the word "riyal" all look obvious from Jeddah, and all of them
+ * are wrong often enough to matter: the same symbol and the same word serve
+ * the Qatari riyal, the Omani rial, the Yemeni rial and the Iranian rial, and
+ * Gulf suppliers are exactly who sends us documents. A document that means
+ * SAR and prints only `﷼` is refused as `currency_unknown` and the desk types
+ * three letters. A document that means QAR and is read as SAR is a 3%
+ * mispricing nobody sees.
+ */
+
+/**
+ * A currency code, only when the document gave one that means one thing.
+ *
+ * Marks are resolved before the three-letter test, because some of them are
+ * three letters and are not ISO codes - `RMB` would otherwise pass straight
+ * through and be compared against `CNY` as though they were different
+ * currencies.
+ */
 export function normaliseCurrency(input: string | null | undefined): string | null {
-  const value = (input ?? '').trim().toUpperCase()
+  const value = (input ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s  ]+/g, '')
+  if (value === '') return null
+  const mark = CURRENCY_MARKS[value]
+  if (mark) return mark
   return /^[A-Z]{3}$/.test(value) ? value : null
+}
+
+/** Whether a parsed figure is zero, however it was printed. */
+export function isZeroAmount(value: string): boolean {
+  return /^-?0*(\.0*)?$/.test(value)
+}
+
+/** Decimal places the figure was printed to. */
+function decimalsOf(value: string): number {
+  const point = value.indexOf('.')
+  return point === -1 ? 0 : value.length - point - 1
+}
+
+/**
+ * One unit of the scale `scaled` works in: eight decimal places.
+ *
+ * Written as a call rather than a `100000000n` literal because the project
+ * targets ES2017, where BigInt literals are a syntax error.
+ */
+const UNIT = BigInt(100000000)
+const ZERO = BigInt(0)
+
+/** A decimal string as an integer scaled by 1e8, or null if it will not fit. */
+function scaled(value: string): bigint | null {
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return null
+  const negative = value.startsWith('-')
+  const body = negative ? value.slice(1) : value
+  const [whole, fraction = ''] = body.split('.')
+  if (fraction.length > 8) return null
+  const magnitude = BigInt(whole + fraction.padEnd(8, '0'))
+  return negative ? -magnitude : magnitude
+}
+
+/**
+ * Whether quantity times unit price comes to the line total the document
+ * printed. Null when any of the three could not be read.
+ *
+ * This is the check that catches a list price sitting above a net total.
+ * Toyota Gibraltar's sheet prints 2,855,000 against a line total of 2,769,350
+ * for a quantity of one: both figures are real, one is the list and one is
+ * what they will actually charge, and nothing in the layout says which is
+ * which. Taken as a cost, the gross one carries a 3% error into every price
+ * quoted from it.
+ *
+ * The tolerance is what rounding can legitimately explain and no more: half a
+ * unit of the last decimal the unit price was printed to, multiplied by the
+ * quantity it was multiplied by, plus half a unit of the total's own last
+ * decimal. A supplier who prints 23.94 and totals from 23.9449 reconciles
+ * under this rule; one who prints two different prices does not.
+ */
+export function reconciles(line: {
+  quantity: ParsedAmount
+  unitPrice: ParsedAmount
+  lineTotal: ParsedAmount
+}): boolean | null {
+  if (line.quantity.value === null) return null
+  if (line.unitPrice.value === null) return null
+  if (line.lineTotal.value === null) return null
+
+  const quantity = scaled(line.quantity.value)
+  const price = scaled(line.unitPrice.value)
+  const total = scaled(line.lineTotal.value)
+  if (quantity === null || price === null || total === null) return null
+
+  const product = (quantity * price) / UNIT
+  const difference = product > total ? product - total : total - product
+
+  const halfUnit = (decimals: number) => BigInt(5) * BigInt(10) ** BigInt(7 - Math.min(decimals, 7))
+  const magnitude = quantity < ZERO ? -quantity : quantity
+  const tolerance =
+    (magnitude * halfUnit(decimalsOf(line.unitPrice.value))) / UNIT +
+    halfUnit(decimalsOf(line.lineTotal.value))
+
+  return difference <= tolerance
 }
 
 /**
@@ -292,9 +432,21 @@ export function toProposal(raw: Extraction): ExtractionProposal {
  * worth $49. Nearly four times over, with nothing on screen to show it.
  */
 export type RefusalReason =
-  'no_description' | 'no_amount' | 'unreadable_amount' | 'currency_mismatch' | 'currency_unknown'
+  | 'no_description'
+  | 'no_amount'
+  | 'unreadable_amount'
+  | 'zero_amount'
+  | 'currency_mismatch'
+  | 'currency_unknown'
 
 export type LineVerdict = { accept: true } | { accept: false; reason: RefusalReason }
+
+/**
+ * Something true about an accepted line that the desk should see before
+ * trusting it. Not a refusal: the figure is readable and in the right
+ * currency, and a person may still be right to apply it.
+ */
+export type LineWarning = 'does_not_reconcile'
 
 const ACCEPT: LineVerdict = { accept: true }
 const refuse = (reason: RefusalReason): LineVerdict => ({ accept: false, reason })
@@ -329,6 +481,10 @@ export function serviceLineVerdict(
   if (line.amount.reason === 'empty') return refuse('no_amount')
   if (line.amount.value === null) return refuse('unreadable_amount')
 
+  // Zero is allowed here, unlike on a goods line. A forwarder listing a charge
+  // at nil is stating that it is included elsewhere on the sheet, and applying
+  // nil is the correct reading of that.
+
   const currency = effectiveCurrency(line.currency, documentCurrency)
   if (currency === null) return refuse('currency_unknown')
   if (currency !== offerCurrency) return refuse('currency_mismatch')
@@ -351,6 +507,17 @@ export function goodsLineVerdict(
   if (line.unitPrice.reason === 'empty') return refuse('no_amount')
   if (line.unitPrice.value === null) return refuse('unreadable_amount')
 
+  /**
+   * A quoted item priced at zero is not a price.
+   *
+   * Richardson Supply's sheet carries a line reading "Regret No Offer" at
+   * 0.00 - their way of saying they will not supply it. Applied as a cost it
+   * is a cost of nothing, and the item leaves here priced at the margin alone.
+   * The desk has to see that the supplier declined, so the figure is refused
+   * rather than passed on.
+   */
+  if (isZeroAmount(line.unitPrice.value)) return refuse('zero_amount')
+
   if (documentCurrency === null) return refuse('currency_unknown')
   if (documentCurrency !== offerCurrency) return refuse('currency_mismatch')
 
@@ -358,10 +525,12 @@ export function goodsLineVerdict(
 }
 
 export type ReviewedProposal = {
-  goods: { line: ProposedGoodsLine; verdict: LineVerdict }[]
+  goods: { line: ProposedGoodsLine; verdict: LineVerdict; warnings: LineWarning[] }[]
   services: { line: ProposedServiceLine; verdict: LineVerdict }[]
   acceptable: number
   refused: number
+  /** Accepted lines carrying at least one warning. */
+  warned: number
   reasons: Partial<Record<RefusalReason, number>>
 }
 
@@ -376,10 +545,14 @@ export function reviewProposal(
   proposal: ExtractionProposal,
   offerCurrency: string
 ): ReviewedProposal {
-  const goods = proposal.goods.map((line) => ({
-    line,
-    verdict: goodsLineVerdict(line, proposal.currency, offerCurrency),
-  }))
+  const goods = proposal.goods.map((line) => {
+    const verdict = goodsLineVerdict(line, proposal.currency, offerCurrency)
+    const warnings: LineWarning[] = []
+    // Only on an accepted line: a refused one already carries a reason, and
+    // two complaints about the same row say less than one.
+    if (verdict.accept && reconciles(line) === false) warnings.push('does_not_reconcile')
+    return { line, verdict, warnings }
+  })
   const services = proposal.services.map((line) => ({
     line,
     verdict: serviceLineVerdict(line, proposal.currency, offerCurrency),
@@ -398,7 +571,9 @@ export function reviewProposal(
     }
   }
 
-  return { goods, services, acceptable, refused, reasons }
+  const warned = goods.filter((entry) => entry.verdict.accept && entry.warnings.length > 0).length
+
+  return { goods, services, acceptable, refused, warned, reasons }
 }
 
 // --- Matching a supplier's lines to the client's request --------------------

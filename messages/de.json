@@ -586,8 +586,12 @@
     "extract": "Dokument auslesen",
     "extracting": "Wird gelesen…",
     "extractFailed": "Das Dokument konnte nicht gelesen werden. Bitte Werte manuell eintragen.",
+    "extractNotAQuotation": "Dies ist kein Angebot, sondern ein anderer Dokumenttyp. Bitte das Angebot des Lieferanten anhängen.",
+    "extractUnreadable": "Dieses Dokument konnte nicht gelesen werden. Bitte beim Lieferanten das Original-PDF anfordern, kein Foto.",
+    "extractTooLarge": "Dieses Dokument ist zu groß zum Lesen. Bitte beim Lieferanten eine kleinere Datei anfordern.",
     "reviewTitle": "Was im Dokument steht",
     "reviewCounts": "{ready} übernehmbar · {refused} manuell einzutragen",
+    "reviewWarned": "{count, plural, one {# Wert passt nicht zur Zeilensumme} other {# Werte passen nicht zu ihren Zeilensummen}} — zur Prüfung nicht ausgewählt",
     "reviewHint": "Nichts wird gespeichert, bis Sie übernehmen.",
     "documentValidity": "Gültigkeit",
     "applyFigures": "{count, plural, =0 {Nichts übernehmen} one {# Wert übernehmen} other {# Werte übernehmen}}",
@@ -599,8 +603,10 @@
     "refusedCurrencyUnknown": "keine Währung angegeben",
     "refusedUnreadable": "Wert nicht eindeutig lesbar",
     "refusedNoAmount": "kein Preis im Dokument",
+    "refusedZero": "Preis null — der Lieferant hat hierfür kein Angebot abgegeben",
     "refusedNoName": "keine Bezeichnung",
     "refusedNoMatch": "keine passende Position in der Anfrage",
+    "warnedReconcile": "Menge × Einzelpreis ergibt nicht die Zeilensumme — bitte prüfen, welcher Preis gilt",
     "currencyFromDocument": "Für dieses Angebot ist noch keine Währung gesetzt; es wird in {currency} kalkuliert, übernommen aus dem Dokument."
   },
   "tracking": {
