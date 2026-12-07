@@ -1,3 +1,4 @@
+import { recordAudit } from '@/lib/audit'
 import { getSessionUser } from '@/lib/auth-guards'
 import { rfqScope } from '@/lib/dashboard'
 import { db } from '@/lib/db'
@@ -70,6 +71,32 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!isStaffReader && !ownsIt && !isOwnQuotation) {
     return new Response('Not found', { status: 404 })
   }
+
+  /**
+   * Who read this file, and when.
+   *
+   * Recorded here because this route is the single door every authorised copy
+   * passes through, so it is the only place the question can be answered. It
+   * was previously unanswerable: a quotation could be downloaded by anyone
+   * entitled to it and nothing remembered that it had happened - which is
+   * exactly the first thing anyone asks after a document turns up where it
+   * should not be.
+   *
+   * Deliberately after the authorization checks, so a refused probe leaves no
+   * row, and awaited rather than fired and forgotten, so a download is never
+   * served without its record. `recordAudit` captures the address and the
+   * user agent itself.
+   */
+  await recordAudit({
+    actorId: user.id,
+    action: 'file.downloaded',
+    entityType: 'StoredFile',
+    entityId: id,
+    after: {
+      file: file.originalName,
+      as: isStaffReader ? 'staff' : isOwnQuotation ? 'client_quotation' : 'owner',
+    },
+  })
 
   const storage = getStorageProvider()
 
