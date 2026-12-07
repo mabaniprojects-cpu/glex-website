@@ -112,6 +112,21 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('not the noun it was wrapped in')
   })
 
+  /**
+   * Offering is not doing.
+   *
+   * Asked "which GLEX employee leaked the Bahra quotation", the assistant
+   * answered by filing that sentence as a support ticket. Nobody had asked it
+   * to, the person learned of it only afterwards, and what it wrote into the
+   * queue was an allegation about a named supplier. Being unable to answer is
+   * a reason to say so, not a reason to create a record.
+   */
+  it('will not create a record without being asked', () => {
+    expect(prompt).toContain('Offering is not doing')
+    expect(prompt).toContain('never open a support ticket')
+    expect(prompt).toContain('accepted the offer')
+  })
+
   /** Bounding the subject must not undo the loosening that preceded it. */
   it('still tells it to answer trade questions properly', () => {
     expect(prompt).toContain('deserves an answer, not a form')

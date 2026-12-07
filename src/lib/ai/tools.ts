@@ -31,10 +31,7 @@ export function buildPublicTools(context: ToolContext) {
         query: z.string().min(1).max(120).describe('Keywords, e.g. "cement" or "steel bar"'),
       }),
       execute: async ({ query }) => {
-        const { items, total } = await listProducts(
-          parseFilters({ q: query }),
-          context.locale
-        )
+        const { items, total } = await listProducts(parseFilters({ q: query }), context.locale)
 
         return {
           total,
@@ -147,8 +144,7 @@ export function buildPrivateTools(user: SessionUser, context: ToolContext) {
     }),
 
     listMyShipments: tool({
-      description:
-        "List the signed-in person's own shipments, with status and estimated arrival.",
+      description: "List the signed-in person's own shipments, with status and estimated arrival.",
       inputSchema: z.object({}),
       execute: async () => {
         const shipments = await db.shipment.findMany({
@@ -179,8 +175,19 @@ export function buildPrivateTools(user: SessionUser, context: ToolContext) {
     }),
 
     createSupportHandoff: tool({
+      /**
+       * Only on request, never on the assistant's own initiative.
+       *
+       * This writes a record a colleague will read, out of whatever the
+       * person last typed. Asked "which employee leaked the Bahra
+       * quotation", the assistant used to answer by filing exactly that
+       * sentence as a ticket - nobody had asked it to, and the person was
+       * told only afterwards. An unanswerable question is a reason to say so,
+       * not a reason to put someone's words in a queue they did not choose to
+       * join.
+       */
       description:
-        'Escalate to a human. Creates a support ticket for the GLEX team. Use when the person asks for a person, or when you cannot answer.',
+        'Escalate to a human. Creates a support ticket for the GLEX team. ONLY use this when the person has asked to speak to someone, or has said yes to your offer to do it. Never open one merely because you could not answer a question — say you cannot answer and offer the handoff instead, then wait for the reply.',
       inputSchema: z.object({
         subject: z.string().min(3).max(200),
         summary: z.string().min(3).max(2000),
