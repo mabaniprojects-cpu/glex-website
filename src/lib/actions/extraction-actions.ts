@@ -74,7 +74,7 @@ export async function extractRfqDocument(input: unknown): Promise<ExtractionResu
     const { generateObject } = await import('ai')
 
     const result = await generateObject({
-      model: anthropic(env().ANTHROPIC_MODEL),
+      model: anthropic(env().ANTHROPIC_EXTRACTION_MODEL),
       schema: extractionSchema,
       system: EXTRACTION_PROMPT,
       messages: [

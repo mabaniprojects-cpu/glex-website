@@ -70,7 +70,22 @@ const serverSchema = z.object({
 
   // AI
   ANTHROPIC_API_KEY: optionalString,
+  /** The website assistant. High volume, low stakes: a wrong word, not a wrong price. */
   ANTHROPIC_MODEL: z.preprocess(emptyToUndefined, z.string().default('claude-sonnet-5')),
+  /**
+   * Reading supplier quotations.
+   *
+   * Separate from the assistant's model on purpose. The two jobs have nothing
+   * in common but the vendor: the assistant answers visitors all day and costs
+   * little per turn, while this reads a document perhaps twenty times a day and
+   * decides what a client is charged. Tying them together means a model chosen
+   * for chat volume ends up transcribing a four-decimal cable price.
+   *
+   * Defaults to the most capable model rather than the cheapest. The gap is a
+   * few cents a document; the gap between reading 22.8047 correctly and not is
+   * an offer at ten times the right price.
+   */
+  ANTHROPIC_EXTRACTION_MODEL: z.preprocess(emptyToUndefined, z.string().default('claude-opus-5-5')),
   /**
    * Assistant messages allowed per 15 minutes, per account or per IP.
    * Tunable because the right ceiling depends on the deployment: a site behind

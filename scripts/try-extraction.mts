@@ -13,7 +13,7 @@ import { EXTRACTION_PROMPT, extractionSchema, toProposal } from '../src/lib/ai/d
  */
 
 const file = process.argv[2]
-const model = process.argv[3] ?? 'claude-opus-5-5'
+const model = process.argv[3] ?? process.env.ANTHROPIC_EXTRACTION_MODEL ?? 'claude-opus-5-5'
 if (!file) throw new Error('usage: try-extraction.mts <pdf> [model]')
 
 const bytes = readFileSync(file)
