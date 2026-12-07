@@ -16,6 +16,7 @@ import {
   extractRfqDocument,
   type ExtractionResult,
 } from '@/lib/actions/extraction-actions'
+import { useRouter } from '@/i18n/navigation'
 import { cn } from '@/lib/utils'
 
 /**
@@ -44,6 +45,7 @@ export function ExtractionReview({
   requestLines: RequestLine[]
 }) {
   const t = useTranslations('pricing')
+  const router = useRouter()
 
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -187,16 +189,16 @@ export function ExtractionReview({
     }
     setProposal(null)
     /**
-     * A full reload, not router.refresh().
+     * A refresh, not a full page reload.
      *
-     * The pricing panel seeds its inputs with useState on mount, so refreshed
-     * props never reach them: the figures would land in the database and the
-     * screen would keep showing blanks. Worse, the next "Save prices" would
-     * write those blanks back and erase what was just applied. Remounting the
-     * panel is what makes the applied figures real on screen as well as in the
-     * record.
+     * This used to throw the whole document away, because the pricing panel
+     * seeded its inputs once on mount and refreshed props never reached them -
+     * the figures landed in the database and the screen kept showing blanks.
+     * The panel now rebuilds itself when the saved record moves, so fetching
+     * the new record is enough, and the desk keeps its scroll position and
+     * the document list it was working through.
      */
-    window.location.reload()
+    router.refresh()
   }
 
   if (!proposal) {

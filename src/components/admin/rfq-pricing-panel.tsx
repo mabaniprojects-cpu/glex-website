@@ -83,36 +83,49 @@ function initialAmount(value: number | null): string {
   return value === null ? '' : String(value)
 }
 
+/** Exactly what the form below seeds its fields from. */
+type PricingSeed = {
+  items: PricingItem[]
+  draft: PricingDraft | null
+  /** What the client asked for, offered as the default when nothing is set. */
+  requestedIncoterm: string | null
+}
+
+/**
+ * The pricing screen, rebuilt whenever the saved record changes beneath it.
+ *
+ * Every field in the form below is seeded from the record with `useState`, and
+ * a `useState` initialiser runs once. So when something other than typing
+ * changes the record - applying the figures read off a supplier's document is
+ * the case that caught us - refreshed props reach this component and never
+ * reach the inputs. The figures were in the database and the screen showed
+ * blanks, and the next Save wrote those blanks back over them.
+ *
+ * Twenty fields cannot each be kept in step with an effect without eventually
+ * missing one. Instead the form is rebuilt: `key` is a fingerprint of the
+ * record it was seeded from, so new server data remounts it and every
+ * initialiser runs again against the truth.
+ *
+ * The fingerprint changes only when the SAVED data changes, which is what
+ * makes this safe to type into - attaching a document refreshes the route but
+ * moves nothing the form reads, so the fingerprint holds and half-typed prices
+ * survive. When the record really has moved, rebuilding is the point.
+ *
+ * The cost lookup stays out here on purpose. It is this component's own
+ * state, not the record's, and re-querying it on every save would be a round
+ * trip spent to arrive back where it started.
+ */
 export function RfqPricingPanel({
   reference,
   rfqId,
   items,
   draft,
   requestedIncoterm,
-}: {
+}: PricingSeed & {
   reference: string
   /** Used only to keep this file out of its own cost history. */
   rfqId: string
-  items: PricingItem[]
-  draft: PricingDraft | null
-  /** What the client asked for, offered as the default when nothing is set. */
-  requestedIncoterm: string | null
 }) {
-  const t = useTranslations('pricing')
-  const admin = useTranslations('admin')
-  const common = useTranslations('common')
-  const rfqT = useTranslations('rfq')
-  const incotermT = useTranslations('incoterms')
-  const locale = useLocale()
-
-  const router = useRouter()
-  const [pending, startTransition] = React.useTransition()
-  const [message, setMessage] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-
-  const [prices, setPrices] = React.useState<Record<string, string>>(() =>
-    Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
-  )
-
   /**
    * The last cost the desk set against each line on this screen, keyed by the
    * line's own id.
@@ -147,6 +160,56 @@ export function RfqPricingPanel({
       cancelled = true
     }
   }, [linesKey, rfqId])
+
+  return (
+    <PricingForm
+      key={seedFingerprint({ items, draft, requestedIncoterm })}
+      reference={reference}
+      items={items}
+      draft={draft}
+      requestedIncoterm={requestedIncoterm}
+      lastCosts={lastCosts}
+    />
+  )
+}
+
+/**
+ * A string that changes when, and only when, the saved record changes.
+ *
+ * Taken from the seed values themselves rather than from a timestamp, because
+ * not every write that matters here touches one: applying an extraction sets
+ * item prices and adds service lines without the draft row's own `updatedAt`
+ * moving. Reading the values is the one version that cannot drift from them.
+ */
+function seedFingerprint(seed: PricingSeed): string {
+  return JSON.stringify([seed.items, seed.draft, seed.requestedIncoterm])
+}
+
+function PricingForm({
+  reference,
+  items,
+  draft,
+  requestedIncoterm,
+  lastCosts,
+}: PricingSeed & {
+  reference: string
+  lastCosts: Record<string, LastCost>
+}) {
+  const t = useTranslations('pricing')
+  const admin = useTranslations('admin')
+  const common = useTranslations('common')
+  const rfqT = useTranslations('rfq')
+  const incotermT = useTranslations('incoterms')
+  const locale = useLocale()
+
+  const router = useRouter()
+  const [pending, startTransition] = React.useTransition()
+  const [message, setMessage] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+
+  const [prices, setPrices] = React.useState<Record<string, string>>(() =>
+    Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
+  )
+
   const [currency, setCurrency] = React.useState(draft?.currency ?? 'USD')
   const [documentLanguage, setDocumentLanguage] = React.useState(draft?.documentLanguage ?? 'en')
   const [freight, setFreight] = React.useState(initialAmount(draft?.freightAmount ?? null))
