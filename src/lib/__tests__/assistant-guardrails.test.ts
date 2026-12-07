@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSystemPrompt, sanitizeAssistantOutput } from '@/lib/ai/guardrails'
+import { MAX_REPLY_TOKENS, buildSystemPrompt, sanitizeAssistantOutput } from '@/lib/ai/guardrails'
 
 /**
  * The assistant speaks to clients in GLEX's name, on a public page.
@@ -89,6 +89,35 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('renders no formatting')
   })
 
+  /**
+   * A public endpoint on somebody else's model is a standing invitation to
+   * use it for free. The scope section is what makes this an export desk's
+   * assistant rather than a general one with a GLEX logo on it.
+   */
+  it('bounds the subject, not just the depth', () => {
+    expect(prompt).toContain('WHAT YOU ARE FOR')
+    expect(prompt).toContain('You are not a general assistant')
+    expect(prompt).toContain('write or debug code')
+    expect(prompt).toContain('ONE short sentence')
+  })
+
+  /**
+   * The obvious way round a topic rule is to attach the topic to the request.
+   * Wrapping a Python script in the word "shipment" does not make it export
+   * practice, and the prompt says so with the example.
+   */
+  it('closes the dressed-up request', () => {
+    expect(prompt).toContain('dressed up as a GLEX question')
+    expect(prompt).toContain('is a request for a Python script')
+    expect(prompt).toContain('not the noun it was wrapped in')
+  })
+
+  /** Bounding the subject must not undo the loosening that preceded it. */
+  it('still tells it to answer trade questions properly', () => {
+    expect(prompt).toContain('deserves an answer, not a form')
+    expect(prompt).toContain('Incoterm covers')
+  })
+
   it('tells an anonymous visitor apart from a signed-in one', () => {
     expect(prompt).toContain('NOT signed in')
     const signedIn = buildSystemPrompt({ locale: 'en', isAuthenticated: true, userName: 'Fawaz' })
@@ -98,5 +127,24 @@ describe('buildSystemPrompt', () => {
 
   it('pins the reply language to the locale', () => {
     expect(buildSystemPrompt({ locale: 'ar', isAuthenticated: false })).toContain('RESPOND IN:')
+  })
+})
+
+describe('MAX_REPLY_TOKENS', () => {
+  /**
+   * The bill, bounded in code rather than in a prompt.
+   *
+   * Scope written in a system prompt is an instruction; this is the wall.
+   * Whatever a visitor talks the assistant into attempting, one reply cannot
+   * cost more than this.
+   */
+  it('leaves room for a real answer in any of the five languages', () => {
+    // ~120 words of English is around 170 tokens; Arabic and Chinese spend
+    // substantially more on the same sentence.
+    expect(MAX_REPLY_TOKENS).toBeGreaterThanOrEqual(600)
+  })
+
+  it('is far below what an essay would need', () => {
+    expect(MAX_REPLY_TOKENS).toBeLessThanOrEqual(1200)
   })
 })

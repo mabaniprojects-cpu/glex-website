@@ -6,6 +6,7 @@ import { answerFromKnowledge } from './fallback'
 import {
   buildSystemPrompt,
   MAX_HISTORY_TURNS,
+  MAX_REPLY_TOKENS,
   sanitizeAssistantOutput,
 } from './guardrails'
 import { buildPrivateTools, buildPublicTools, extractToolNames } from './tools'
@@ -80,6 +81,21 @@ export async function askAssistant({
       tools,
       // Allow a few tool round-trips, then stop.
       stopWhen: stepCountIs(5),
+      /**
+       * A ceiling the prompt cannot be talked past.
+       *
+       * Scope lives in the system prompt, and a system prompt is an
+       * instruction rather than a wall - a determined visitor will eventually
+       * phrase something that gets a long answer out of a public endpoint
+       * nobody is paying attention to. This is the part that is not up for
+       * negotiation: whatever is asked, one reply cannot cost more than this.
+       *
+       * Generous against the ~120 words the prompt asks for, because Arabic
+       * and Chinese spend far more tokens on the same answer, and tight
+       * against the request that wants an essay. A legitimate reply never
+       * comes near it; the one that does is the one we wanted to stop.
+       */
+      maxOutputTokens: MAX_REPLY_TOKENS,
     })
 
     const answer = sanitizeAssistantOutput(result.text)
