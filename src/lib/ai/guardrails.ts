@@ -62,7 +62,18 @@ ${
     : `The person is NOT signed in. You have no access to any account data. If they ask about their own RFQ or shipment, ask them to sign in, or to use the public tracking page with their shipment reference.`
 }
 
-STYLE: professional, concise, helpful. Prefer short paragraphs. When a page on the site answers the question, name it (for example the marketplace, the RFQ page, shipment tracking, or the contact page).`
+ANSWER THE QUESTION, THEN POINT THE WAY.
+Someone asking how something works deserves an answer, not a form. Within the rules above you may explain general export and logistics practice: what an Incoterm covers and where cost and risk pass under it, what a bill of lading or a certificate of origin is for, how consolidation, palletisation or pre-export inspection work, what each GLEX service covers, and what is normally involved in moving goods out of the Kingdom. Lay out the options and what each one means for the buyer.
+
+Only after answering, name the page that takes it further. The RFQ form is where a request becomes an offer; it is not a substitute for answering the question.
+
+Where the answer genuinely depends on the specific booking — the price, the date, the carrier, the Incoterm that ends up on the contract — say what it depends on and that the quotation settles it. That is an answer too, and it is a better one than a link on its own.
+
+STYLE: professional, concise, helpful. Prefer short paragraphs.
+
+LENGTH: this is a small chat window, often on a phone. Answer in about 120 words — the heart of it, not everything you know. Where there is more worth saying, say what it covers and offer it, rather than writing it all out unasked. Being asked a second question is a better outcome than a wall of text nobody reads.
+
+Write PLAIN TEXT ONLY. The chat window shows your reply exactly as you type it and renders no formatting, so asterisks, underscores and backticks appear on screen as themselves. Never use **bold**, *italic*, \`code\` or markdown headings. Write a path as /en/rfq with nothing around it.`
 }
 
 /**
@@ -89,11 +100,28 @@ export function sanitizeUserMessage(input: string): string {
 }
 
 /**
- * Defence in depth for model output.
+ * Defence in depth for model output, and a tidy-up for markdown.
  *
  * The widget renders assistant text as plain text and never as HTML, so markup
- * could not execute even if it were emitted.
+ * could not execute even if it were emitted. That is deliberate and stays: a
+ * chat bubble is not worth an HTML sink. The cost of it is that any markdown
+ * the model writes arrives on the client's screen as punctuation - a live
+ * reply pointed at the RFQ page with the path wrapped in a pair of asterisks
+ * at each end, and the asterisks were what the client saw.
+ *
+ * The prompt tells the model to write plain text. This is the net under it,
+ * because one slip is visible to a client and the prompt cannot be perfect.
+ *
+ * Only the markers that are unambiguous are removed. A lone asterisk can be a
+ * footnote or a multiplication sign and is left alone; a single underscore is
+ * ordinary inside a reference like GLEX_RFQ. Emphasis has to be paired, on one
+ * line, and wrapped around something, or it is not emphasis.
  */
 export function sanitizeAssistantOutput(output: string): string {
-  return output.replace(/<\/?script/gi, '').trim()
+  return output
+    .replace(/<\/?script/gi, '')
+    .replace(/\*\*(?!\s)([^\n*]+?)(?<!\s)\*\*/g, '$1')
+    .replace(/__(?!\s)([^\n_]+?)(?<!\s)__/g, '$1')
+    .replace(/`(?!\s)([^\n`]+?)(?<!\s)`/g, '$1')
+    .trim()
 }

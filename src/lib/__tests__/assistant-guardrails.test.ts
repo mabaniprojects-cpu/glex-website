@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+
+import { buildSystemPrompt, sanitizeAssistantOutput } from '@/lib/ai/guardrails'
+
+/**
+ * The assistant speaks to clients in GLEX's name, on a public page.
+ *
+ * Two things are guarded here. What it is allowed to say, which the absolute
+ * rules settle. And how it reaches the screen, which matters because the chat
+ * bubble renders plain text and never HTML - so anything the model writes as
+ * markup arrives at a client as punctuation.
+ */
+
+describe('sanitizeAssistantOutput', () => {
+  /**
+   * The reply a live production run actually produced, asterisks and all,
+   * which is what sent us looking at this.
+   */
+  it('removes the markdown a client would otherwise read as punctuation', () => {
+    expect(sanitizeAssistantOutput('You can submit your request here: **/en/rfq**.')).toBe(
+      'You can submit your request here: /en/rfq.'
+    )
+  })
+
+  it('handles the other emphasis markers the same way', () => {
+    expect(sanitizeAssistantOutput('Ask for __CIF__ terms.')).toBe('Ask for CIF terms.')
+    expect(sanitizeAssistantOutput('Use the `GLEX-SHP-2026-000001` reference.')).toBe(
+      'Use the GLEX-SHP-2026-000001 reference.'
+    )
+  })
+
+  /**
+   * A lone asterisk is a footnote or a multiplication sign, and a single
+   * underscore is ordinary inside a reference. Only paired markers wrapped
+   * around something on one line are emphasis.
+   */
+  it('leaves punctuation that is not emphasis alone', () => {
+    expect(sanitizeAssistantOutput('2 * 20GP containers')).toBe('2 * 20GP containers')
+    expect(sanitizeAssistantOutput('the GLEX_RFQ prefix')).toBe('the GLEX_RFQ prefix')
+    expect(sanitizeAssistantOutput('Terms apply *')).toBe('Terms apply *')
+    expect(sanitizeAssistantOutput('** not emphasis **')).toBe('** not emphasis **')
+  })
+
+  it('still strips a script tag', () => {
+    expect(sanitizeAssistantOutput('<script>alert(1)</script>')).not.toContain('<script')
+  })
+
+  it('does not run emphasis across a line break', () => {
+    const text = 'First **line\nsecond** line'
+    expect(sanitizeAssistantOutput(text)).toBe(text)
+  })
+})
+
+describe('buildSystemPrompt', () => {
+  const prompt = buildSystemPrompt({ locale: 'en', isAuthenticated: false })
+
+  /**
+   * The rules that stop the assistant costing GLEX money or credibility. If
+   * one of these ever stops being asserted, that is a change somebody must
+   * have made deliberately.
+   */
+  it('keeps every absolute rule', () => {
+    expect(prompt).toContain('NEVER state a price')
+    expect(prompt).toContain('NEVER promise a delivery date')
+    expect(prompt).toContain('NEVER make a commercial commitment')
+    expect(prompt).toContain('NEVER state customs, legal, tax or regulatory requirements as fact')
+    expect(prompt).toContain('NEVER invent a shipment status')
+    expect(prompt).toContain("NEVER reveal information about another person's account")
+  })
+
+  /**
+   * The loosening. A live reply answered "which Incoterm suits this shipment,
+   * and why not FOB" with nothing but a link to the RFQ form - correct by the
+   * rules, and useless to the person asking.
+   */
+  it('tells the assistant to answer before it points at a page', () => {
+    expect(prompt).toContain('ANSWER THE QUESTION, THEN POINT THE WAY')
+    expect(prompt).toContain('deserves an answer, not a form')
+    expect(prompt).toContain('not a substitute for answering')
+  })
+
+  it('names the kind of thing it may now explain', () => {
+    expect(prompt).toContain('Incoterm covers')
+    expect(prompt).toContain('certificate of origin')
+  })
+
+  it('asks for plain text, because the window renders nothing', () => {
+    expect(prompt).toContain('PLAIN TEXT ONLY')
+    expect(prompt).toContain('renders no formatting')
+  })
+
+  it('tells an anonymous visitor apart from a signed-in one', () => {
+    expect(prompt).toContain('NOT signed in')
+    const signedIn = buildSystemPrompt({ locale: 'en', isAuthenticated: true, userName: 'Fawaz' })
+    expect(signedIn).toContain('Fawaz')
+    expect(signedIn).not.toContain('NOT signed in')
+  })
+
+  it('pins the reply language to the locale', () => {
+    expect(buildSystemPrompt({ locale: 'ar', isAuthenticated: false })).toContain('RESPOND IN:')
+  })
+})
