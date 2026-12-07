@@ -5,7 +5,9 @@ import { useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { FileUpload, type UploadedFile } from '@/components/ui/file-upload'
+import { ExtractionReview } from '@/components/admin/extraction-review'
 import { useRouter } from '@/i18n/navigation'
+import type { RequestLine } from '@/lib/ai/document-extraction'
 import { attachRfqDocument, removeRfqDocument } from '@/lib/actions/rfq-document-actions'
 import { RFQ_DOCUMENTS_PURPOSE } from '@/lib/storage/purposes'
 import { formatDate } from '@/lib/utils'
@@ -41,10 +43,20 @@ export function SupplierDocumentsPanel({
   reference,
   documents,
   locale,
+  offerCurrency,
+  requestLines,
 }: {
   reference: string
   documents: AttachedDocument[]
   locale: string
+  /**
+   * The currency the draft is priced in, or null when the desk has not saved
+   * one yet. Null is not USD: nothing has been decided, so the first document
+   * may decide it.
+   */
+  offerCurrency: string | null
+  /** The client's own lines, which extracted prices are matched onto. */
+  requestLines: RequestLine[]
 }) {
   const t = useTranslations('pricing')
   const common = useTranslations('common')
@@ -154,6 +166,15 @@ export function SupplierDocumentsPanel({
               >
                 <Trash2 className="size-4 text-red-600" aria-hidden="true" />
               </Button>
+
+              <div className="w-full">
+                <ExtractionReview
+                  reference={reference}
+                  attachmentId={document.id}
+                  offerCurrency={offerCurrency}
+                  requestLines={requestLines}
+                />
+              </div>
             </li>
           ))}
         </ul>

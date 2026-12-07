@@ -83,6 +83,8 @@ describe('pricing message keys', () => {
     'components/admin/item-code-combobox.tsx',
     // Supplier and forwarder documents attached to the request being priced.
     'components/admin/supplier-documents-panel.tsx',
+    // Reviewing what extraction read out of an attached document.
+    'components/admin/extraction-review.tsx',
   ]
 
   it.each(COMPONENTS)('%s asks only for keys that exist', (relative) => {

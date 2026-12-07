@@ -121,6 +121,12 @@ export default async function AdminPricingWorkspacePage({
         reference={rfq.reference}
         locale={locale}
         documents={rfq.attachments}
+        offerCurrency={rfq.pricing?.currency ?? null}
+        requestLines={rfq.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          itemCode: quotationItemCode(item),
+        }))}
       />
 
       <RfqPricingPanel

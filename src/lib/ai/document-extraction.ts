@@ -400,3 +400,67 @@ export function reviewProposal(
 
   return { goods, services, acceptable, refused, reasons }
 }
+
+// --- Matching a supplier's lines to the client's request --------------------
+
+/** One line of the request being priced, as the matcher needs to see it. */
+export type RequestLine = { id: string; name: string; itemCode: string | null }
+
+export type GoodsMatch = {
+  /** The request line this supplier line prices, or null if none fits. */
+  itemId: string | null
+  /** How it was matched, so the screen can say so rather than just assert it. */
+  on: 'code' | 'description' | null
+}
+
+function matchKeyName(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/**
+ * Pairs each supplier line with the request line it prices.
+ *
+ * The request is the client's; the quotation answers it. So this fills prices
+ * into lines that already exist rather than inventing new ones - a supplier
+ * offering something nobody asked for is a conversation, not a row.
+ *
+ * Code first, description second, and a request line is claimed at most once.
+ * Nothing fuzzy: "Cable lug 35/10" and "Cable lug 50/10" differ by two
+ * characters and by a factor in price, so a near-match is no match. An
+ * unmatched line is returned with a null id and shown to the desk, never
+ * guessed into place.
+ */
+export function matchGoodsToRequest(
+  lines: ProposedGoodsLine[],
+  request: RequestLine[]
+): GoodsMatch[] {
+  const claimed = new Set<string>()
+  const matches: GoodsMatch[] = lines.map(() => ({ itemId: null, on: null }))
+
+  // Pass one: item codes, which identify where they exist.
+  lines.forEach((line, index) => {
+    const code = line.itemCode?.trim().toUpperCase()
+    if (!code) return
+    const hit = request.find(
+      (item) => !claimed.has(item.id) && item.itemCode?.trim().toUpperCase() === code
+    )
+    if (hit) {
+      claimed.add(hit.id)
+      matches[index] = { itemId: hit.id, on: 'code' }
+    }
+  })
+
+  // Pass two: exact descriptions, for the lines that carry no code.
+  lines.forEach((line, index) => {
+    if (matches[index].itemId) return
+    const name = matchKeyName(line.description)
+    if (!name) return
+    const hit = request.find((item) => !claimed.has(item.id) && matchKeyName(item.name) === name)
+    if (hit) {
+      claimed.add(hit.id)
+      matches[index] = { itemId: hit.id, on: 'description' }
+    }
+  })
+
+  return matches
+}

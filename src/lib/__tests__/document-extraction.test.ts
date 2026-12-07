@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   goodsLineVerdict,
+  matchGoodsToRequest,
   reviewProposal,
   serviceLineVerdict,
   toProposal,
@@ -460,5 +461,108 @@ describe('refusing a line that cannot be applied', () => {
     const reviewed = reviewProposal(toProposal(kuehneNagel), 'USD')
     expect(reviewed.services).toHaveLength(3)
     expect(reviewed.acceptable + reviewed.refused).toBe(3)
+  })
+})
+
+describe('matchGoodsToRequest', () => {
+  function line(partial: Partial<{ itemCode: string | null; description: string }>) {
+    return toProposal({
+      documentKind: 'GOODS',
+      supplierName: null,
+      documentReference: null,
+      issuedOn: null,
+      currency: 'SAR',
+      validity: null,
+      goodsLines: [
+        {
+          itemCode: partial.itemCode ?? null,
+          description: partial.description ?? 'Cable',
+          quantity: '1',
+          unit: 'm',
+          unitPrice: '10.00',
+          lineTotal: '10.00',
+        },
+      ],
+      serviceLines: [],
+      notes: [],
+    }).goods[0]
+  }
+
+  it('matches on item code before anything else', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: '14511308', description: 'something else entirely' })],
+      [
+        { id: 'a', name: 'Cable 4x10', itemCode: '14511308' },
+        { id: 'b', name: 'something else entirely', itemCode: null },
+      ]
+    )
+    expect(matches[0]).toEqual({ itemId: 'a', on: 'code' })
+  })
+
+  it('ignores the case and spacing of a code', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: ' fc0076 ' })],
+      [{ id: 'a', name: 'Lug', itemCode: 'FC0076' }]
+    )
+    expect(matches[0].itemId).toBe('a')
+  })
+
+  it('falls back to an exact description', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: null, description: 'Portland Cement Type I' })],
+      [{ id: 'a', name: 'portland  cement  type i', itemCode: null }]
+    )
+    expect(matches[0]).toEqual({ itemId: 'a', on: 'description' })
+  })
+
+  // Two characters apart, and a very different price. A near-match here puts
+  // one part's price against another part's name on a client's offer.
+  it('refuses a near-match on description', () => {
+    const matches = matchGoodsToRequest(
+      [line({ description: 'Cable lug 35/10 ring type' })],
+      [{ id: 'a', name: 'Cable lug 50/10 ring type', itemCode: null }]
+    )
+    expect(matches[0]).toEqual({ itemId: null, on: null })
+  })
+
+  it('claims each request line at most once', () => {
+    const matches = matchGoodsToRequest(
+      [line({ description: 'Cable 4x10' }), line({ description: 'Cable 4x10' })],
+      [{ id: 'a', name: 'Cable 4x10', itemCode: null }]
+    )
+    expect(matches[0].itemId).toBe('a')
+    expect(matches[1].itemId).toBeNull()
+  })
+
+  it('leaves a supplier line nobody asked for unmatched', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: 'ZZ999', description: 'Unrequested extra' })],
+      [{ id: 'a', name: 'Cable 4x10', itemCode: '14511308' }]
+    )
+    expect(matches[0]).toEqual({ itemId: null, on: null })
+  })
+
+  // The two codes are from different systems: RFQItem.itemCode is GLEX's own,
+  // the supplier line carries the maker's part number. So codes that disagree
+  // are no evidence at all that the items differ, and an exact description
+  // still matches.
+  it('still matches on description when the two codes are from different systems', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: '14511308', description: 'Cable 4x10' })],
+      [{ id: 'a', name: 'Cable 4x10', itemCode: '99999999' }]
+    )
+    expect(matches[0].on).toBe('description')
+    expect(matches[0].itemId).toBe('a')
+  })
+
+  it('returns one result per supplier line, in order', () => {
+    const matches = matchGoodsToRequest(
+      [line({ itemCode: 'A' }), line({ itemCode: 'B' }), line({ itemCode: 'C' })],
+      [
+        { id: 'b', name: 'second', itemCode: 'B' },
+        { id: 'a', name: 'first', itemCode: 'A' },
+      ]
+    )
+    expect(matches.map((m) => m.itemId)).toEqual(['a', 'b', null])
   })
 })
