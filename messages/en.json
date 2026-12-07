@@ -575,7 +575,14 @@
     "lastCost": "Last cost",
     "useLastCost": "Use",
     "useLastCostFor": "Use the last cost for {item}",
-    "lastCostCurrencyMismatch": "this offer is in {currency}"
+    "lastCostCurrencyMismatch": "this offer is in {currency}",
+    "documentsTitle": "Supplier documents",
+    "documentsHint": "Attach the quotation the supplier or forwarder sent. It stays internal and is never part of the offer the client receives.",
+    "documentsEmpty": "No documents attached yet.",
+    "documentsCount": "{count, plural, =0 {none attached} one {# attached} other {# attached}}",
+    "documentsDownload": "Download {file}",
+    "documentsRemove": "Remove {file}",
+    "documentsError": "The document could not be attached. Try again."
   },
   "tracking": {
     "title": "Shipment Tracking",

@@ -575,7 +575,14 @@
     "lastCost": "آخر تكلفة",
     "useLastCost": "استخدام",
     "useLastCostFor": "استخدام آخر تكلفة لـ {item}",
-    "lastCostCurrencyMismatch": "هذا العرض بعملة {currency}"
+    "lastCostCurrencyMismatch": "هذا العرض بعملة {currency}",
+    "documentsTitle": "مستندات الموردين",
+    "documentsHint": "أرفق عرض السعر الوارد من المورّد أو شركة الشحن. يبقى داخلياً ولا يُرسل ضمن العرض المقدَّم للعميل.",
+    "documentsEmpty": "لا توجد مستندات مرفقة.",
+    "documentsCount": "{count, plural, =0 {لا مرفقات} one {مرفق واحد} two {مرفقان} few {# مرفقات} many {# مرفقاً} other {# مرفق}}",
+    "documentsDownload": "تنزيل {file}",
+    "documentsRemove": "حذف {file}",
+    "documentsError": "تعذّر إرفاق المستند. حاول مرة أخرى."
   },
   "tracking": {
     "title": "تتبّع الشحنات",

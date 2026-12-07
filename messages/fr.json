@@ -575,7 +575,14 @@
     "lastCost": "Dernier prix de revient",
     "useLastCost": "Utiliser",
     "useLastCostFor": "Utiliser le dernier prix de revient pour {item}",
-    "lastCostCurrencyMismatch": "cette offre est en {currency}"
+    "lastCostCurrencyMismatch": "cette offre est en {currency}",
+    "documentsTitle": "Documents fournisseurs",
+    "documentsHint": "Joignez l'offre reçue du fournisseur ou du transitaire. Elle reste interne et ne fait jamais partie de l'offre remise au client.",
+    "documentsEmpty": "Aucun document joint.",
+    "documentsCount": "{count, plural, =0 {aucun joint} one {# joint} other {# joints}}",
+    "documentsDownload": "Télécharger {file}",
+    "documentsRemove": "Supprimer {file}",
+    "documentsError": "Le document n'a pas pu être joint. Réessayez."
   },
   "tracking": {
     "title": "Suivi des expéditions",

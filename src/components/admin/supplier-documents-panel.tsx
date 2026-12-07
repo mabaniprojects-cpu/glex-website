@@ -1,0 +1,169 @@
+'use client'
+
+import { Download, FileText, Trash2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import * as React from 'react'
+import { Button } from '@/components/ui/button'
+import { FileUpload, type UploadedFile } from '@/components/ui/file-upload'
+import { useRouter } from '@/i18n/navigation'
+import { attachRfqDocument, removeRfqDocument } from '@/lib/actions/rfq-document-actions'
+import { RFQ_DOCUMENTS_PURPOSE } from '@/lib/storage/purposes'
+import { formatDate } from '@/lib/utils'
+
+/**
+ * The supplier's own paperwork, beside the figures taken from it.
+ *
+ * The desk prices an offer by reading a quotation somebody sent them - Bahra's
+ * offer, a forwarder's rate sheet - and retyping it. Keeping that document on
+ * the same screen means the typed figure can be checked against its source
+ * without leaving the page, and means the source survives after the offer is
+ * issued, which is what anyone asks for months later.
+ *
+ * Internal only. These are a supplier's prices; nothing here is attached to
+ * the document the client receives.
+ */
+
+export type AttachedDocument = {
+  id: string
+  label: string | null
+  createdAt: Date
+  file: { id: string; originalName: string; size: number; mimeType: string }
+}
+
+/** Bytes as the desk reads them, not as the disk counts them. */
+function readableSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function SupplierDocumentsPanel({
+  reference,
+  documents,
+  locale,
+}: {
+  reference: string
+  documents: AttachedDocument[]
+  locale: string
+}) {
+  const t = useTranslations('pricing')
+  const common = useTranslations('common')
+  const router = useRouter()
+
+  const [pending, startTransition] = React.useTransition()
+  const [error, setError] = React.useState<string | null>(null)
+
+  /**
+   * The uploader's list is transient.
+   *
+   * A file is persisted as an attachment the moment it lands, so nothing is
+   * lost if the desk navigates away mid-pricing. The list rendered below is
+   * the server's, not this one's.
+   */
+  async function onUploaded(files: UploadedFile[]) {
+    if (files.length === 0) return
+    setError(null)
+
+    for (const file of files) {
+      const result = await attachRfqDocument({ reference, fileId: file.id })
+      if (!result.ok) {
+        setError(t('documentsError'))
+        return
+      }
+    }
+    startTransition(() => router.refresh())
+  }
+
+  function onRemove(attachmentId: string) {
+    setError(null)
+    startTransition(async () => {
+      const result = await removeRfqDocument({ reference, attachmentId })
+      if (!result.ok) {
+        setError(t('documentsError'))
+        return
+      }
+      router.refresh()
+    })
+  }
+
+  return (
+    <section
+      aria-labelledby="supplier-documents-heading"
+      className="border-border-subtle bg-surface mt-6 rounded-2xl border p-6"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="supplier-documents-heading" className="text-lg font-bold">
+          {t('documentsTitle')}
+        </h2>
+        <span className="text-foreground-muted shrink-0 text-xs font-medium">
+          {t('documentsCount', { count: documents.length })}
+        </span>
+      </div>
+      <p className="text-foreground-muted mt-1 text-sm">{t('documentsHint')}</p>
+
+      <div className="mt-4">
+        <FileUpload
+          value={[]}
+          onChange={onUploaded}
+          purpose={RFQ_DOCUMENTS_PURPOSE}
+          accept=".pdf,.xlsx,.xls,.csv"
+          maxFiles={10}
+        />
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      {documents.length > 0 ? (
+        <ul className="mt-5 space-y-2">
+          {documents.map((document) => (
+            <li
+              key={document.id}
+              className="border-border-subtle flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2.5"
+            >
+              <FileText className="text-glex-green-700 size-4 shrink-0" aria-hidden="true" />
+
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">
+                  {document.file.originalName}
+                </span>
+                <span className="text-foreground-muted block text-xs">
+                  {readableSize(document.file.size)} ·{' '}
+                  {formatDate(document.createdAt, locale, { dateStyle: 'medium' })}
+                </span>
+              </span>
+
+              <a
+                href={`/api/files/${document.file.id}`}
+                className="text-glex-green-700 hover:text-glex-green-900 shrink-0 text-sm font-medium"
+                aria-label={t('documentsDownload', { file: document.file.originalName })}
+              >
+                <Download className="size-4" aria-hidden="true" />
+              </a>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={pending}
+                onClick={() => onRemove(document.id)}
+                aria-label={t('documentsRemove', { file: document.file.originalName })}
+              >
+                <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-foreground-muted mt-5 text-sm">{t('documentsEmpty')}</p>
+      )}
+
+      <p className="sr-only" aria-live="polite">
+        {pending ? common('loading') : ''}
+      </p>
+    </section>
+  )
+}

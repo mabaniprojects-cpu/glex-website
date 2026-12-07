@@ -950,6 +950,17 @@ export async function getRfqForPricing(reference: string) {
         include: { product: { select: { glexCode: true } } },
       },
       pricing: { include: { services: { orderBy: { sortOrder: 'asc' } } } },
+      // Supplier and forwarder documents, shown beside the figures they are
+      // the source of.
+      attachments: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          label: true,
+          createdAt: true,
+          file: { select: { id: true, originalName: true, size: true, mimeType: true } },
+        },
+      },
       quotations: {
         orderBy: { version: 'desc' },
         select: {

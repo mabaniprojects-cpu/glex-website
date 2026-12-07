@@ -575,7 +575,14 @@
     "lastCost": "Letzter Einstandspreis",
     "useLastCost": "Übernehmen",
     "useLastCostFor": "Letzten Einstandspreis für {item} übernehmen",
-    "lastCostCurrencyMismatch": "dieses Angebot lautet auf {currency}"
+    "lastCostCurrencyMismatch": "dieses Angebot lautet auf {currency}",
+    "documentsTitle": "Lieferantendokumente",
+    "documentsHint": "Hängen Sie das Angebot des Lieferanten oder Spediteurs an. Es bleibt intern und gehört nie zum Angebot, das der Kunde erhält.",
+    "documentsEmpty": "Noch keine Dokumente angehängt.",
+    "documentsCount": "{count, plural, =0 {nichts angehängt} one {# angehängt} other {# angehängt}}",
+    "documentsDownload": "{file} herunterladen",
+    "documentsRemove": "{file} entfernen",
+    "documentsError": "Das Dokument konnte nicht angehängt werden. Bitte erneut versuchen."
   },
   "tracking": {
     "title": "Sendungsverfolgung",

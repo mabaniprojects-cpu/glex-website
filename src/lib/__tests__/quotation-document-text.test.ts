@@ -81,6 +81,8 @@ describe('pricing message keys', () => {
     'components/admin/direct-quotation-form.tsx',
     // The ITEM CODE field's suggestion list, which words its own popup.
     'components/admin/item-code-combobox.tsx',
+    // Supplier and forwarder documents attached to the request being priced.
+    'components/admin/supplier-documents-panel.tsx',
   ]
 
   it.each(COMPONENTS)('%s asks only for keys that exist', (relative) => {

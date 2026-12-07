@@ -15,6 +15,15 @@ export const SUPPLIER_LOGO_PURPOSE = 'supplier-logos'
 export const SUPPLIER_DOCUMENTS_PURPOSE = 'supplier-documents'
 
 /**
+ * Supplier and forwarder documents dropped on the pricing screen.
+ *
+ * Deliberately absent from the anonymous set below: these are commercial
+ * documents - a supplier's prices, a forwarder's rates - and the endpoint must
+ * refuse them to anyone without a session.
+ */
+export const RFQ_DOCUMENTS_PURPOSE = 'rfq-documents'
+
+/**
  * The purposes reachable without a session.
  *
  * Both belong to public supplier registration, where the account that would

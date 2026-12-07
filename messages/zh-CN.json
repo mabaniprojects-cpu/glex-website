@@ -575,7 +575,14 @@
     "lastCost": "上次成本价",
     "useLastCost": "使用",
     "useLastCostFor": "使用 {item} 的上次成本价",
-    "lastCostCurrencyMismatch": "本报价以 {currency} 计价"
+    "lastCostCurrencyMismatch": "本报价以 {currency} 计价",
+    "documentsTitle": "供应商文件",
+    "documentsHint": "上传供应商或货代发来的报价单。仅供内部使用，不会随报价发送给客户。",
+    "documentsEmpty": "尚未上传任何文件。",
+    "documentsCount": "{count, plural, other {已上传 # 份}}",
+    "documentsDownload": "下载 {file}",
+    "documentsRemove": "删除 {file}",
+    "documentsError": "文件上传失败，请重试。"
   },
   "tracking": {
     "title": "货运追踪",

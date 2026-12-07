@@ -5,6 +5,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server'
 import { notFound } from 'next/navigation'
 import { QuotationDocumentButton } from '@/components/admin/quotation-document-button'
 import { RfqPricingPanel } from '@/components/admin/rfq-pricing-panel'
+import { SupplierDocumentsPanel } from '@/components/admin/supplier-documents-panel'
 import { IssueQuotationForm } from '@/components/admin/rfq-quotation-controls'
 import { RfqStatusBadge } from '@/components/dashboard/status-badge'
 import { Link } from '@/i18n/navigation'
@@ -115,6 +116,12 @@ export default async function AdminPricingWorkspacePage({
           {pricing('openRequest')} →
         </Link>
       </div>
+
+      <SupplierDocumentsPanel
+        reference={rfq.reference}
+        locale={locale}
+        documents={rfq.attachments}
+      />
 
       <RfqPricingPanel
         reference={rfq.reference}
