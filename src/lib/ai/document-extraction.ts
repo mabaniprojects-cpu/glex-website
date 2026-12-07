@@ -1,0 +1,279 @@
+import { z } from 'zod'
+
+/**
+ * Reading a supplier's quotation into rows the pricing desk can check.
+ *
+ * The desk receives a PDF - a cable maker's offer, a forwarder's rate sheet -
+ * and retypes it into the pricing panel. This reads it instead. What it
+ * produces is a PROPOSAL: nothing here writes to the draft, and nothing here
+ * issues anything. A person confirms every figure against the document, which
+ * is on the same screen.
+ *
+ * Three rules shape the whole module.
+ *
+ * **Amounts cross as strings.** The model transcribes the characters it sees
+ * and this module parses them, rather than letting a model emit a number and
+ * trusting it. `ProductPrice` exists at four decimal places precisely because
+ * a supplier sheet carrying 23.9449 must not be rounded on the way in; a
+ * figure that has been through someone else's float is already past saving.
+ *
+ * **Ambiguity is refused, not guessed.** `1.234,56` and `1,234.56` are the
+ * same characters under two conventions and mean different things. A line that
+ * cannot be read one way only is returned unparsed and marked for typing. A
+ * confidently wrong price is far worse than a blank one.
+ *
+ * **Nothing is invented.** A field the document does not state comes back
+ * null. The model is told this repeatedly because the failure it would
+ * otherwise make - supplying a plausible unit, a plausible currency - is
+ * invisible until a client has the offer.
+ */
+
+/** What kind of document this is, which decides where its rows go. */
+export const DOCUMENT_KINDS = ['GOODS', 'FREIGHT', 'UNKNOWN'] as const
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
+
+/** Matches `ServiceGroup` in the schema, so a freight row lands in the right band. */
+export const SERVICE_GROUPS = ['ORIGIN', 'MAIN_TRANSPORT', 'EXTRAS'] as const
+
+/**
+ * The shape the model must answer in.
+ *
+ * Every quantity and every amount is a string. See the module note: this is
+ * the single most important decision in the file.
+ */
+export const extractionSchema = z.object({
+  documentKind: z.enum(DOCUMENT_KINDS),
+  supplierName: z.string().nullable(),
+  documentReference: z.string().nullable(),
+  issuedOn: z.string().nullable(),
+  /** ISO 4217 if the document names one. Never inferred from the country. */
+  currency: z.string().nullable(),
+  /** Validity exactly as worded, e.g. "valid for 1 day only". */
+  validity: z.string().nullable(),
+  goodsLines: z.array(
+    z.object({
+      itemCode: z.string().nullable(),
+      description: z.string(),
+      quantity: z.string().nullable(),
+      unit: z.string().nullable(),
+      unitPrice: z.string().nullable(),
+      lineTotal: z.string().nullable(),
+    })
+  ),
+  serviceLines: z.array(
+    z.object({
+      group: z.enum(SERVICE_GROUPS),
+      name: z.string(),
+      rateBasis: z.string().nullable(),
+      amount: z.string().nullable(),
+      currency: z.string().nullable(),
+    })
+  ),
+  /** Conditions worth the desk's eye: price escalation, surcharges, exclusions. */
+  notes: z.array(z.string()),
+})
+
+export type Extraction = z.infer<typeof extractionSchema>
+
+export const EXTRACTION_PROMPT = `You transcribe supplier and freight quotations for an export company's pricing desk. A member of staff checks everything you produce against the original document before it is used.
+
+Transcribe. Do not interpret, convert, tidy or calculate.
+
+AMOUNTS AND QUANTITIES
+- Copy every number EXACTLY as printed, as a string, including its decimal places. "22.8047" stays "22.8047" - never "22.80" and never 22.8047 as a number.
+- Keep thousands separators as printed. Do not reformat.
+- Never compute a missing figure. If a unit price is not printed, unitPrice is null even when quantity and total are both present.
+- Never round. Never convert currency.
+
+WHAT YOU MUST NOT INVENT
+- Any field the document does not state is null. This applies to currency, unit, item code and date.
+- Do not infer currency from the country, the language or the supplier's address. Only from a currency actually printed.
+- Do not translate descriptions. Copy them in the language they appear in.
+
+DOCUMENT KIND
+- GOODS: an offer to sell materials - item lines with quantities and unit prices.
+- FREIGHT: a forwarder's or carrier's rate sheet - charges for moving cargo.
+- UNKNOWN: anything else, or a document you cannot read with confidence. Return UNKNOWN with empty line arrays rather than guessing.
+
+FREIGHT GROUPS
+- ORIGIN: charges at the loading end - handling, customs clearance, inland haulage to the port, documentation at origin.
+- MAIN_TRANSPORT: the ocean or air freight itself, and surcharges carried with it.
+- EXTRAS: everything else - insurance, destination charges, fees you cannot place.
+When a charge could sit in two bands, choose EXTRAS. A misfiled charge is easier to spot than a missing one.
+
+NOTES
+Record conditions that change what the price means: validity, metal or fuel price escalation, surcharges, exclusions, minimum quantities. Quote them close to the document's wording.
+
+If the document is a scan too poor to read, return UNKNOWN with empty arrays. Do not attempt a partial reading.`
+
+/**
+ * A number as the document printed it, and as a plain decimal string.
+ *
+ * `value` is null whenever the characters cannot be read exactly one way. The
+ * caller shows `raw` and asks a person to type it, which is the correct
+ * outcome: this module never guesses at money.
+ */
+export type ParsedAmount = {
+  raw: string
+  value: string | null
+  reason: 'ok' | 'empty' | 'ambiguous' | 'malformed' | 'too_precise'
+}
+
+/** The most decimal places the database keeps for a unit price. */
+export const MAX_DECIMALS = 4
+
+/**
+ * Reads a printed number without ever guessing.
+ *
+ * Accepted: `1234`, `1234.56`, `1,234.56`, `23.9449`, with an optional leading
+ * minus and any currency letters or symbols around it.
+ *
+ * Refused as ambiguous: anything using a comma where a decimal point might
+ * belong - `1.234,56`, `1,23`. Both conventions are in daily use among the
+ * suppliers this reads, and nothing in the characters themselves settles which
+ * is meant. Refused as too precise: more decimals than the database keeps,
+ * because silently dropping one is the exact failure this module exists to
+ * prevent.
+ */
+export function parseAmount(input: string | null | undefined): ParsedAmount {
+  const raw = (input ?? '').trim()
+  if (raw === '') return { raw, value: null, reason: 'empty' }
+
+  // Strip currency marks and spacing, keep only what can form a number.
+  const cleaned = raw
+    .replace(/[\s  ]/g, '')
+    .replace(/[A-Za-z؀-ۿ$€£¥﷼]/g, '')
+    .replace(/^[+]/, '')
+
+  if (cleaned === '') return { raw, value: null, reason: 'malformed' }
+
+  const negative = cleaned.startsWith('-')
+  const body = negative ? cleaned.slice(1) : cleaned
+
+  // Comma-grouped with a decimal point: 1,234.56
+  const grouped = /^\d{1,3}(,\d{3})+(\.\d+)?$/
+  // Plain: 1234 or 1234.56
+  const plain = /^\d+(\.\d+)?$/
+
+  let digits: string
+  if (grouped.test(body)) {
+    digits = body.replace(/,/g, '')
+  } else if (plain.test(body)) {
+    digits = body
+  } else {
+    // Anything else - a comma acting as a decimal mark, several points,
+    // stray characters - cannot be read one way only.
+    return { raw, value: null, reason: 'ambiguous' }
+  }
+
+  const [, fraction = ''] = digits.split('.')
+  if (fraction.length > MAX_DECIMALS) {
+    return { raw, value: null, reason: 'too_precise' }
+  }
+
+  return { raw, value: (negative ? '-' : '') + digits, reason: 'ok' }
+}
+
+/** A currency code, only when the document gave a real one. */
+export function normaliseCurrency(input: string | null | undefined): string | null {
+  const value = (input ?? '').trim().toUpperCase()
+  return /^[A-Z]{3}$/.test(value) ? value : null
+}
+
+/**
+ * How confident the desk should be before trusting a row without re-reading it.
+ *
+ * A row missing its price, or carrying one that could not be parsed, is not a
+ * row anybody should accept with a glance.
+ */
+export function goodsLineIsUsable(line: { description: string; unitPrice: ParsedAmount }): boolean {
+  return line.description.trim().length > 0 && line.unitPrice.value !== null
+}
+
+// --- From the model's answer to something the desk can review ---------------
+
+export type ProposedGoodsLine = {
+  itemCode: string | null
+  description: string
+  quantity: ParsedAmount
+  unit: string | null
+  unitPrice: ParsedAmount
+  lineTotal: ParsedAmount
+}
+
+export type ProposedServiceLine = {
+  group: (typeof SERVICE_GROUPS)[number]
+  name: string
+  rateBasis: string | null
+  amount: ParsedAmount
+  currency: string | null
+}
+
+export type ExtractionProposal = {
+  documentKind: DocumentKind
+  supplierName: string | null
+  documentReference: string | null
+  issuedOn: string | null
+  currency: string | null
+  validity: string | null
+  goods: ProposedGoodsLine[]
+  services: ProposedServiceLine[]
+  notes: string[]
+  /**
+   * Figures the document stated but which could not be read one way only.
+   *
+   * Surfaced as a count because it is the number that decides whether the desk
+   * can skim the proposal or has to read it against the original.
+   */
+  unreadable: number
+}
+
+/**
+ * Turns the model's answer into the reviewable proposal.
+ *
+ * Pure, and separate from the action that calls the model, so the part that
+ * handles money can be tested without a network or an API key. Every amount
+ * goes through `parseAmount`; nothing is trusted as a number because a model
+ * said it was one.
+ */
+export function toProposal(raw: Extraction): ExtractionProposal {
+  const goods: ProposedGoodsLine[] = raw.goodsLines.map((line) => ({
+    itemCode: line.itemCode?.trim() || null,
+    description: line.description.trim(),
+    quantity: parseAmount(line.quantity),
+    unit: line.unit?.trim() || null,
+    unitPrice: parseAmount(line.unitPrice),
+    lineTotal: parseAmount(line.lineTotal),
+  }))
+
+  const services: ProposedServiceLine[] = raw.serviceLines.map((line) => ({
+    group: line.group,
+    name: line.name.trim(),
+    rateBasis: line.rateBasis?.trim() || null,
+    amount: parseAmount(line.amount),
+    currency: normaliseCurrency(line.currency),
+  }))
+
+  // An empty or absent figure is not "unreadable" - the document simply did
+  // not state one. Only a figure that WAS printed and could not be read counts,
+  // because that is the one a person has to go and look at.
+  const refused = (reason: ParsedAmount['reason']) =>
+    reason === 'ambiguous' || reason === 'too_precise' || reason === 'malformed'
+
+  const unreadable =
+    goods.filter((line) => refused(line.unitPrice.reason)).length +
+    services.filter((line) => refused(line.amount.reason)).length
+
+  return {
+    documentKind: raw.documentKind,
+    supplierName: raw.supplierName?.trim() || null,
+    documentReference: raw.documentReference?.trim() || null,
+    issuedOn: raw.issuedOn?.trim() || null,
+    currency: normaliseCurrency(raw.currency),
+    validity: raw.validity?.trim() || null,
+    goods,
+    services,
+    notes: raw.notes.map((note) => note.trim()).filter(Boolean),
+    unreadable,
+  }
+}
