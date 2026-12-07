@@ -14,6 +14,8 @@ import {
   reconciles,
   isZeroAmount,
   EXTRACTION_PROMPT,
+  defaultDestination,
+  sumToTwoDecimals,
 } from '@/lib/ai/document-extraction'
 
 /**
@@ -840,5 +842,75 @@ describe('a document that is not a quotation', () => {
     expect(EXTRACTION_PROMPT).toContain('OTHER:')
     expect(EXTRACTION_PROMPT).toContain('ILLEGIBLE:')
     expect(EXTRACTION_PROMPT).not.toContain('UNKNOWN')
+  })
+})
+
+
+// --- Folding a forwarder's charges into a full offer ------------------------
+
+describe('sumToTwoDecimals', () => {
+  /**
+   * The Richardson Supply charges, which is what sent us looking for this.
+   * In floating point 1814.40 + 25025.00 + 431.97 is 27271.369999999999, and
+   * this figure is written straight into a draft a client is held to.
+   */
+  it('adds money exactly', () => {
+    expect(sumToTwoDecimals(['1814.40', '25025.00', '431.97'])).toBe('27271.37')
+  })
+
+  it('keeps both decimal places on a round figure', () => {
+    expect(sumToTwoDecimals(['1200'])).toBe('1200.00')
+    expect(sumToTwoDecimals([])).toBe('0.00')
+  })
+
+  it('rounds half away from zero, like the rest of the pricing', () => {
+    expect(sumToTwoDecimals(['0.005'])).toBe('0.01')
+    expect(sumToTwoDecimals(['0.015'])).toBe('0.02')
+    expect(sumToTwoDecimals(['-0.005'])).toBe('-0.01')
+  })
+
+  it('carries the extra places a charge was quoted to into the total', () => {
+    // Four decimals are allowed on a line; the field keeps two. The rounding
+    // happens once, on the total, not on each line on the way in.
+    expect(sumToTwoDecimals(['10.0049', '10.0049'])).toBe('20.01')
+  })
+
+  it('handles a figure larger than any offer will ever be', () => {
+    expect(sumToTwoDecimals(['99999999.99', '0.01'])).toBe('100000000.00')
+  })
+
+  it('refuses anything that is not a decimal rather than treating it as zero', () => {
+    expect(() => sumToTwoDecimals(['1,814.40'])).toThrow()
+    expect(() => sumToTwoDecimals(['USD 10'])).toThrow()
+  })
+})
+
+describe('defaultDestination', () => {
+  it('sends the moving of the cargo to Freight', () => {
+    expect(defaultDestination({ group: 'ORIGIN', name: 'Precarriage' })).toBe('FREIGHT')
+    expect(defaultDestination({ group: 'MAIN_TRANSPORT', name: 'Seafreight' })).toBe('FREIGHT')
+  })
+
+  it('sends everything else to Other charges', () => {
+    expect(defaultDestination({ group: 'EXTRAS', name: 'B/L Fee Export' })).toBe('OTHER')
+  })
+
+  /**
+   * Insurance arrives filed under EXTRAS, because that is where the model is
+   * told to put anything it cannot place. The name is the only signal there
+   * is - which is why this is a default the desk can change, not a rule.
+   */
+  it('recognises insurance by name, whatever group it arrived in', () => {
+    expect(defaultDestination({ group: 'EXTRAS', name: 'Insurance' })).toBe('INSURANCE')
+    expect(defaultDestination({ group: 'EXTRAS', name: 'Cargo insurance (all risks)' })).toBe(
+      'INSURANCE'
+    )
+    expect(defaultDestination({ group: 'EXTRAS', name: 'Assurance marchandises' })).toBe('INSURANCE')
+    expect(defaultDestination({ group: 'EXTRAS', name: 'التأمين على البضاعة' })).toBe('INSURANCE')
+  })
+
+  it('does not mistake a freight charge for insurance', () => {
+    expect(defaultDestination({ group: 'MAIN_TRANSPORT', name: 'Air freight' })).toBe('FREIGHT')
+    expect(defaultDestination({ group: 'EXTRAS', name: 'Terminal handling' })).toBe('OTHER')
   })
 })

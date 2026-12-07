@@ -106,6 +106,9 @@ DOCUMENT KIND
 - ILLEGIBLE: a document whose figures you cannot read with confidence - a poor scan, a photograph, a page cut off. Return ILLEGIBLE with empty line arrays rather than guessing.
 Judge these two by the document, not by whether you found lines: a clean invoice is OTHER even though it has prices on it, and a blurred quotation is ILLEGIBLE even though you can tell it is one.
 
+GOODS LINE OR SERVICE LINE
+What a row IS decides where it goes, not which table it is printed in. A charge for moving, handling, clearing, documenting or insuring the cargo is a service line even when the document lists it in the same table as the goods, with an item number, a quantity and a line total beside them. Suppliers who arrange delivery do this routinely. Only materials actually being sold are goods lines.
+
 FREIGHT GROUPS
 - ORIGIN: charges at the loading end - handling, customs clearance, inland haulage to the port, documentation at origin.
 - MAIN_TRANSPORT: the ocean or air freight itself, and surcharges carried with it.
@@ -116,6 +119,24 @@ NOTES
 Record conditions that change what the price means: validity, metal or fuel price escalation, surcharges, exclusions, minimum quantities. Quote them close to the document's wording.
 
 If the document is a scan too poor to read, return ILLEGIBLE with empty arrays. Do not attempt a partial reading.`
+
+/**
+ * What the desk said this document was, added to the request.
+ *
+ * The two upload boxes are the one point where a person states what they are
+ * looking at, so that statement is worth passing on. It settles the rows that
+ * are genuinely ambiguous rather than overriding the ones that are not:
+ * Richardson Supply's sheet lists air freight and insurance in the same table
+ * as the medical kits, with item numbers and quantities beside them, and
+ * which half of it the desk wants is not something the page itself says.
+ *
+ * It never changes what a row is. A kit is a goods line in either box.
+ */
+export function filedAsNote(kind: 'MATERIALS' | 'SHIPPING'): string {
+  return kind === 'SHIPPING'
+    ? 'The desk filed this document as a SHIPPING quotation: they are taking the cost of moving the cargo from it. Where a row could be read either way, read it as a charge.'
+    : 'The desk filed this document as a MATERIALS quotation: they are taking the cost of the goods from it. Where a row could be read either way, read it as goods.'
+}
 
 /**
  * A number as the document printed it, and as a plain decimal string.
@@ -318,6 +339,69 @@ export function reconciles(line: {
     halfUnit(decimalsOf(line.lineTotal.value))
 
   return difference <= tolerance
+}
+
+// --- Where a forwarder's charge lands on a full offer -----------------------
+
+/**
+ * The three fields a full offer carries its delivery in.
+ *
+ * A delivery-only offer prints a rate sheet, so a forwarder's charges stay as
+ * the separate lines they were quoted as. A full offer prints one Freight
+ * figure, one Insurance figure and one Other, which is what the desk and the
+ * client both want to read - so the charges have to be added up on their way
+ * in. Each one is shown with the field it is going to before anything is
+ * applied, and the desk can move it.
+ */
+export const CHARGE_DESTINATIONS = ['FREIGHT', 'INSURANCE', 'OTHER'] as const
+export type ChargeDestination = (typeof CHARGE_DESTINATIONS)[number]
+
+/**
+ * Insurance by name, because the schema has no group for it.
+ *
+ * A forwarder's insurance line comes back as EXTRAS, since that is where the
+ * model is told to put anything it cannot place. Reading the name is a guess,
+ * which is why it is only ever a default: the destination sits on the review
+ * screen as a control, and a wrong guess costs one click to correct.
+ */
+const INSURANCE_NAME = /insur|assur|versicher|seguro|تأمين|保险/i
+
+/** Where a charge goes unless the desk says otherwise. */
+export function defaultDestination(line: {
+  group: (typeof SERVICE_GROUPS)[number]
+  name: string
+}): ChargeDestination {
+  if (INSURANCE_NAME.test(line.name)) return 'INSURANCE'
+  return line.group === 'EXTRAS' ? 'OTHER' : 'FREIGHT'
+}
+
+/**
+ * Adds decimal strings exactly and rounds the result to the two places the
+ * column keeps, half away from zero - the same rounding the rest of the
+ * pricing uses.
+ *
+ * Done in integers rather than floats because this is money being summed
+ * before it is written to a draft: 1814.40 + 25025.00 + 431.97 must be
+ * 27271.37 every time, not 27271.369999999999.
+ */
+export function sumToTwoDecimals(values: string[]): string {
+  let total = ZERO
+  for (const value of values) {
+    const amount = scaled(value)
+    if (amount === null) throw new Error('sumToTwoDecimals: not a decimal: ' + value)
+    total += amount
+  }
+
+  const divisor = BigInt(1000000)
+  let whole = total / divisor
+  const remainder = total % divisor
+  const magnitude = remainder < ZERO ? -remainder : remainder
+  if (magnitude * BigInt(2) >= divisor) whole += total < ZERO ? BigInt(-1) : BigInt(1)
+
+  const negative = whole < ZERO
+  const digits = (negative ? -whole : whole).toString().padStart(3, '0')
+  const body = digits.slice(0, -2) + '.' + digits.slice(-2)
+  return negative ? '-' + body : body
 }
 
 /**

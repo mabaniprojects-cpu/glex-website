@@ -13,6 +13,7 @@ import { routing } from '@/i18n/routing'
 import { getRfqForPricing } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
 import { isAiConfigured } from '@/lib/env'
+import { ATTACHMENT_KINDS, attachmentKind } from '@/lib/rfq-attachment-kinds'
 import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
 import { formatDate, quotationItemCode, rfqClientName } from '@/lib/utils'
 
@@ -50,6 +51,16 @@ export default async function AdminPricingWorkspacePage({
    * module the panel and the server use, so the note on the issue form cannot
    * promise a document the action will then decline to build.
    */
+  /**
+   * Which half of the offer is being priced.
+   *
+   * A delivery-only offer prints a rate sheet and has no goods table, so a
+   * materials quotation has nowhere to land on it; a full offer prints one
+   * Freight figure and has no rate sheet, so a forwarder's charges are added
+   * up instead of listed. Both boxes need to know which they are facing.
+   */
+  const deliveryOnly = rfq.pricing?.quotationScope === 'DELIVERY_ONLY'
+
   const pricedCurrency =
     rfq.pricing &&
     computeTotals(
@@ -118,18 +129,31 @@ export default async function AdminPricingWorkspacePage({
         </Link>
       </div>
 
-      <SupplierDocumentsPanel
-        reference={rfq.reference}
-        locale={locale}
-        documents={rfq.attachments}
-        offerCurrency={rfq.pricing?.currency ?? null}
-        canExtract={isAiConfigured()}
-        requestLines={rfq.items.map((item) => ({
-          id: item.id,
-          name: item.name,
-          itemCode: quotationItemCode(item),
-        }))}
-      />
+      {/* Two boxes, because an offer is bought from two kinds of company and
+          the figures go to two different places. The desk says which a
+          document is by dropping it in one or the other, which is the one
+          moment anybody knows for certain. */}
+      <div className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+        {ATTACHMENT_KINDS.map((kind) => (
+          <SupplierDocumentsPanel
+            key={kind}
+            kind={kind}
+            deliveryOnly={deliveryOnly}
+            reference={rfq.reference}
+            locale={locale}
+            documents={rfq.attachments.filter(
+              (attachment) => attachmentKind(attachment.label) === kind
+            )}
+            offerCurrency={rfq.pricing?.currency ?? null}
+            canExtract={isAiConfigured()}
+            requestLines={rfq.items.map((item) => ({
+              id: item.id,
+              name: item.name,
+              itemCode: quotationItemCode(item),
+            }))}
+          />
+        ))}
+      </div>
 
       <RfqPricingPanel
         reference={rfq.reference}

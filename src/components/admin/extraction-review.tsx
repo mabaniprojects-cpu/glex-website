@@ -5,9 +5,14 @@ import { useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import {
+  CHARGE_DESTINATIONS,
+  defaultDestination,
   matchGoodsToRequest,
   reviewProposal,
+  sumToTwoDecimals,
+  type ChargeDestination,
   type ExtractionProposal,
+  type ProposedServiceLine,
   type RefusalReason,
   type RequestLine,
 } from '@/lib/ai/document-extraction'
@@ -17,6 +22,7 @@ import {
   type ExtractionResult,
 } from '@/lib/actions/extraction-actions'
 import { useRouter } from '@/i18n/navigation'
+import type { AttachmentKind } from '@/lib/rfq-attachment-kinds'
 import { cn } from '@/lib/utils'
 
 /**
@@ -35,11 +41,17 @@ import { cn } from '@/lib/utils'
 export function ExtractionReview({
   reference,
   attachmentId,
+  kind,
+  deliveryOnly,
   offerCurrency,
   requestLines,
 }: {
   reference: string
   attachmentId: string
+  /** Which box this document was dropped in, and so which half of it is used. */
+  kind: AttachmentKind
+  /** A delivery offer keeps its charges as lines; a full offer adds them up. */
+  deliveryOnly: boolean
   /** Null when the draft has no saved currency; see `currency` below. */
   offerCurrency: string | null
   requestLines: RequestLine[]
@@ -47,10 +59,21 @@ export function ExtractionReview({
   const t = useTranslations('pricing')
   const router = useRouter()
 
+  const shipping = kind === 'SHIPPING'
+
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [proposal, setProposal] = React.useState<ExtractionProposal | null>(null)
   const [skipped, setSkipped] = React.useState<Set<string>>(new Set())
+
+  /**
+   * Where each charge is headed, keyed by its row.
+   *
+   * Only a full offer has anywhere to send them, and only the desk can settle
+   * a case the document does not state. The defaults come from the charge's
+   * own group and name; this holds the overrides.
+   */
+  const [destinations, setDestinations] = React.useState<Record<string, ChargeDestination>>({})
 
   /**
    * The currency this offer is judged against.
@@ -90,6 +113,17 @@ export function ExtractionReview({
     }
   }
 
+  function destinationLabel(destination: ChargeDestination): string {
+    switch (destination) {
+      case 'FREIGHT':
+        return t('destinationFreight')
+      case 'INSURANCE':
+        return t('destinationInsurance')
+      case 'OTHER':
+        return t('destinationOther')
+    }
+  }
+
   const toggle = (key: string) =>
     setSkipped((current) => {
       const next = new Set(current)
@@ -98,16 +132,75 @@ export function ExtractionReview({
       return next
     })
 
-  /** Goods that passed the rules, matched to a request line, and not skipped. */
-  const applicableGoods = (reviewed?.goods ?? [])
-    .map((entry, index) => ({ entry, match: matches[index], key: 'g' + index }))
-    .filter((row) => row.entry.verdict.accept && row.match?.itemId && !skipped.has(row.key))
+  /**
+   * Each box uses one half of the document and ignores the other.
+   *
+   * Richardson Supply's sheet prices three kit lines and then charges for the
+   * air freight that moves them, so one file genuinely holds both. The box it
+   * was dropped in decides which half is offered here; the other half is
+   * named below, so the desk knows to attach the same file to the other box
+   * rather than wondering where the figures went.
+   */
+  const goodsRows = shipping
+    ? []
+    : (reviewed?.goods ?? []).map((entry, index) => ({
+        entry,
+        match: matches[index],
+        key: 'g' + index,
+      }))
 
-  const applicableServices = (reviewed?.services ?? [])
-    .map((entry, index) => ({ entry, key: 's' + index }))
-    .filter((row) => row.entry.verdict.accept && !skipped.has(row.key))
+  const serviceRows = shipping
+    ? (reviewed?.services ?? []).map((entry, index) => ({ entry, key: 's' + index }))
+    : []
+
+  /** How many lines of the kind this box does not handle the document also holds. */
+  const otherHalf = shipping ? (reviewed?.goods.length ?? 0) : (reviewed?.services.length ?? 0)
+
+  /** Goods that passed the rules, matched to a request line, and not skipped. */
+  const applicableGoods = goodsRows.filter(
+    (row) => row.entry.verdict.accept && row.match?.itemId && !skipped.has(row.key)
+  )
+
+  const applicableServices = serviceRows.filter(
+    (row) => row.entry.verdict.accept && !skipped.has(row.key)
+  )
 
   const total = applicableGoods.length + applicableServices.length
+
+  const refusedHere =
+    goodsRows.filter((row) => !row.entry.verdict.accept).length +
+    serviceRows.filter((row) => !row.entry.verdict.accept).length
+
+  const warnedHere = goodsRows.filter(
+    (row) => row.entry.verdict.accept && row.entry.warnings.length > 0
+  ).length
+
+  /** Where a charge is going: the desk's choice, else the one read off it. */
+  const destinationOf = (row: { entry: { line: ProposedServiceLine }; key: string }) =>
+    destinations[row.key] ?? defaultDestination(row.entry.line)
+
+  /**
+   * What each field will hold once this is applied.
+   *
+   * Summed with the same function the server uses to write it, so the figure
+   * the desk reads here and the figure that lands in the draft cannot drift
+   * apart. Only shown on a full offer, which is the only place charges are
+   * added up at all.
+   */
+  const chargeSums = (() => {
+    if (deliveryOnly) return []
+    const byDestination = new Map<ChargeDestination, string[]>()
+    for (const row of applicableServices) {
+      const amount = row.entry.line.amount.value
+      if (amount === null) continue
+      const destination = destinationOf(row)
+      byDestination.set(destination, [...(byDestination.get(destination) ?? []), amount])
+    }
+    return [...byDestination].map(([destination, amounts]) => ({
+      destination,
+      amount: sumToTwoDecimals(amounts),
+    }))
+  })()
 
   /**
    * What went wrong, in the words that lead to the right next step.
@@ -131,7 +224,7 @@ export function ExtractionReview({
   async function onExtract() {
     setBusy(true)
     setError(null)
-    const result = await extractRfqDocument({ reference, attachmentId })
+    const result = await extractRfqDocument({ reference, attachmentId, kind })
     setBusy(false)
     if (!result.ok) {
       setError(failure(result.error))
@@ -179,6 +272,7 @@ export function ExtractionReview({
         rateBasis: row.entry.line.rateBasis,
         amount: row.entry.line.amount.value!,
         currency: row.entry.line.currency ?? proposal.currency ?? currency ?? '',
+        destination: destinationOf(row),
       })),
     })
 
@@ -245,22 +339,29 @@ export function ExtractionReview({
       ) : null}
 
       {/* The two counts that decide whether this can be skimmed or must be read
-          against the original. */}
+          against the original. Counted across this box's own rows only: the
+          other half of the document is not this box's business. */}
       <p className="mt-2 text-xs font-medium">
-        {t('reviewCounts', { ready: total, refused: reviewed?.refused ?? 0 })}
+        {t('reviewCounts', { ready: total, refused: refusedHere })}
       </p>
 
-      {reviewed && reviewed.warned > 0 ? (
+      {warnedHere > 0 ? (
         <p className="mt-1 text-xs font-medium text-amber-700">
-          {t('reviewWarned', { count: reviewed.warned })}
+          {t('reviewWarned', { count: warnedHere })}
         </p>
       ) : null}
 
-      {reviewed && reviewed.goods.length > 0 ? (
+      {otherHalf > 0 ? (
+        <p className="text-foreground-muted mt-1 text-xs">
+          {shipping
+            ? t('reviewAlsoGoods', { count: otherHalf })
+            : t('reviewAlsoCharges', { count: otherHalf })}
+        </p>
+      ) : null}
+
+      {goodsRows.length > 0 ? (
         <ul className="mt-3 space-y-1.5">
-          {reviewed.goods.map((entry, index) => {
-            const key = 'g' + index
-            const match = matches[index]
+          {goodsRows.map(({ entry, match, key }) => {
             const unmatched = entry.verdict.accept && !match?.itemId
             const blocked = !entry.verdict.accept || unmatched
             const warned = !blocked && entry.warnings.length > 0
@@ -310,10 +411,10 @@ export function ExtractionReview({
         </ul>
       ) : null}
 
-      {reviewed && reviewed.services.length > 0 ? (
+      {serviceRows.length > 0 ? (
         <ul className="mt-3 space-y-1.5">
-          {reviewed.services.map((entry, index) => {
-            const key = 's' + index
+          {serviceRows.map((row) => {
+            const { entry, key } = row
             const blocked = !entry.verdict.accept
             return (
               <li
@@ -347,6 +448,38 @@ export function ExtractionReview({
                   {entry.line.currency ? entry.line.currency + ' ' : ''}
                   {entry.line.amount.value ?? entry.line.amount.raw}
                 </span>
+
+                {/* Where this charge is headed. Only a full offer adds charges
+                    up, and only the desk can settle what the document leaves
+                    unsaid - an insurance line comes back filed under extras,
+                    because that is where anything unplaceable goes. */}
+                {!deliveryOnly && !blocked ? (
+                  <label className="flex shrink-0 items-center gap-1">
+                    <span className="sr-only">
+                      {t('chargeDestinationFor', { charge: entry.line.name })}
+                    </span>
+                    <span aria-hidden="true" className="text-foreground-muted">
+                      →
+                    </span>
+                    <select
+                      className="border-border-subtle rounded-md border bg-white px-1.5 py-0.5 text-[0.6875rem]"
+                      value={destinationOf(row)}
+                      onChange={(event) =>
+                        setDestinations((current) => ({
+                          ...current,
+                          [key]: event.target.value as ChargeDestination,
+                        }))
+                      }
+                    >
+                      {CHARGE_DESTINATIONS.map((destination) => (
+                        <option key={destination} value={destination}>
+                          {destinationLabel(destination)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
                 {!entry.verdict.accept ? (
                   <span className="w-full text-[0.6875rem] font-medium text-red-700 sm:w-auto sm:shrink-0">
                     {reason(entry.verdict.reason)}
@@ -356,6 +489,22 @@ export function ExtractionReview({
             )
           })}
         </ul>
+      ) : null}
+
+      {/* What each field will hold once this is applied, worked out with the
+          same function the server writes with. A full offer prints one Freight
+          figure, so this is the last place the desk sees the charges that make
+          it up. */}
+      {chargeSums.length > 0 ? (
+        <dl className="border-border-subtle mt-3 space-y-1 border-t pt-3 text-xs">
+          {chargeSums.map((sum) => (
+            <div key={sum.destination} className="flex items-baseline justify-between gap-3">
+              <dt className="font-medium">{destinationLabel(sum.destination)}</dt>
+              <dd className="font-bold tabular-nums">{(currency ?? '') + ' ' + sum.amount}</dd>
+            </div>
+          ))}
+          <p className="text-foreground-muted pt-1">{t('chargeReplaceWarning')}</p>
+        </dl>
       ) : null}
 
       {error ? (

@@ -6,15 +6,20 @@ import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import {
+  CHARGE_DESTINATIONS,
   EXTRACTION_PROMPT,
+  filedAsNote,
   parseAmount,
   SERVICE_GROUPS,
   extractionSchema,
+  sumToTwoDecimals,
   toProposal,
+  type ChargeDestination,
   type ExtractionProposal,
 } from '@/lib/ai/document-extraction'
 import { db } from '@/lib/db'
 import { env, isAiConfigured } from '@/lib/env'
+import { ATTACHMENT_KINDS, DEFAULT_ATTACHMENT_KIND } from '@/lib/rfq-attachment-kinds'
 import { getStorageProvider } from '@/lib/storage'
 
 /**
@@ -37,6 +42,8 @@ const MAX_EXTRACTION_BYTES = 12 * 1024 * 1024
 const inputSchema = z.object({
   reference: z.string().trim().min(3).max(40),
   attachmentId: z.string().uuid(),
+  /** Which box it is being read from; see `filedAsNote`. */
+  kind: z.enum(ATTACHMENT_KINDS).default(DEFAULT_ATTACHMENT_KIND),
 })
 
 export type { ExtractionProposal }
@@ -62,7 +69,7 @@ export async function extractRfqDocument(input: unknown): Promise<ExtractionResu
 
   const parsedInput = inputSchema.safeParse(input)
   if (!parsedInput.success) return { ok: false, error: 'validation' }
-  const { reference, attachmentId } = parsedInput.data
+  const { reference, attachmentId, kind } = parsedInput.data
 
   if (!isAiConfigured()) return { ok: false, error: 'not_configured' }
 
@@ -96,7 +103,9 @@ export async function extractRfqDocument(input: unknown): Promise<ExtractionResu
           content: [
             {
               type: 'text',
-              text: 'Transcribe this supplier or freight quotation. Copy every figure exactly as printed. Leave null anything the document does not state.',
+              text:
+                'Transcribe this supplier or freight quotation. Copy every figure exactly as printed. Leave null anything the document does not state.\n\n' +
+                filedAsNote(kind),
             },
             {
               type: 'file',
@@ -181,16 +190,25 @@ const applySchema = z.object({
         rateBasis: z.string().trim().max(60).nullable(),
         amount: z.string().trim().min(1).max(32),
         currency: z.string().trim().length(3),
+        /** Which field this charge joins on a full offer; ignored otherwise. */
+        destination: z.enum(CHARGE_DESTINATIONS),
       })
     )
     .max(100),
 })
 
 export type ApplyResult =
-  | { ok: true; pricedLines: number; addedServices: number }
+  | { ok: true; pricedLines: number; addedServices: number; chargeFields: number }
   | {
       ok: false
-      error: 'validation' | 'not_found' | 'currency_mismatch' | 'unreadable_amount' | 'server'
+      error:
+        | 'validation'
+        | 'not_found'
+        | 'currency_mismatch'
+        | 'unreadable_amount'
+        /** Figures that would land in the record and show nowhere on screen. */
+        | 'not_applicable'
+        | 'server'
     }
 
 /**
@@ -238,6 +256,7 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
     name: string
     rateBasis: string | null
     amount: string
+    destination: ChargeDestination
   }[] = []
   for (const line of services) {
     const amount = parseAmount(line.amount)
@@ -247,15 +266,34 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
       name: line.name,
       rateBasis: line.rateBasis,
       amount: amount.value,
+      destination: line.destination,
     })
   }
 
   try {
     const rfq = await db.rFQ.findFirst({
       where: { reference, deletedAt: null },
-      select: { id: true, items: { select: { id: true } } },
+      select: {
+        id: true,
+        items: { select: { id: true } },
+        pricing: {
+          select: { quotationScope: true, otherChargesLabel: true },
+        },
+      },
     })
     if (!rfq) return { ok: false, error: 'not_found' }
+
+    /**
+     * The same rule the two boxes enforce on screen, enforced where it counts.
+     *
+     * A delivery-only offer prints a rate sheet and has no goods table, so a
+     * unit price applied to it would sit in the record showing nowhere. A full
+     * offer prints one Freight figure and has no rate sheet, so a service line
+     * added to it would do the same. Each kind of figure is refused where it
+     * would be invisible rather than written and lost.
+     */
+    const deliveryOnly = rfq.pricing?.quotationScope === 'DELIVERY_ONLY'
+    if (deliveryOnly && pricedGoods.length > 0) return { ok: false, error: 'not_applicable' }
 
     // Every priced line must belong to THIS request. An item id alone must not
     // be enough to write a price onto somebody else's quotation.
@@ -263,6 +301,37 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
     if (pricedGoods.some((line) => !own.has(line.itemId))) {
       return { ok: false, error: 'not_found' }
     }
+
+    /**
+     * On a full offer the charges are added up on the way in.
+     *
+     * Summed here rather than on the screen that proposed them: the screen's
+     * arithmetic is what the desk reads, and this is what gets written. They
+     * are the same function, so they agree, and a request that reached this
+     * action without going past that screen still totals correctly.
+     *
+     * A destination nobody sent a charge for is left alone. Replacing a
+     * Freight figure the desk typed is one thing - they can see it happen and
+     * the review told them it would - but zeroing an Insurance field because
+     * this document did not mention insurance is not something they asked for.
+     */
+    const charged = new Map<ChargeDestination, string[]>()
+    if (!deliveryOnly) {
+      for (const line of newServices) {
+        charged.set(line.destination, [...(charged.get(line.destination) ?? []), line.amount])
+      }
+    }
+    const sums = new Map<ChargeDestination, string>()
+    for (const [destination, amounts] of charged) {
+      sums.set(destination, sumToTwoDecimals(amounts))
+    }
+
+    /** Names the Other field, but only when the desk has not named it. */
+    const otherNames = newServices
+      .filter((line) => line.destination === 'OTHER')
+      .map((line) => line.name)
+      .join(', ')
+      .slice(0, 160)
 
     await db.$transaction(async (tx) => {
       const pricing = await tx.rfqPricing.upsert({
@@ -279,16 +348,30 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
         })
       }
 
-      let sortOrder = pricing.services.reduce((max, s) => Math.max(max, s.sortOrder + 1), 0)
-      for (const line of newServices) {
-        await tx.rfqServiceLine.create({
+      if (deliveryOnly) {
+        let sortOrder = pricing.services.reduce((max, s) => Math.max(max, s.sortOrder + 1), 0)
+        for (const line of newServices) {
+          await tx.rfqServiceLine.create({
+            data: {
+              pricingId: pricing.id,
+              group: line.group,
+              name: line.name,
+              rateBasis: line.rateBasis,
+              amount: line.amount,
+              sortOrder: sortOrder++,
+            },
+          })
+        }
+      } else if (sums.size > 0) {
+        await tx.rfqPricing.update({
+          where: { id: pricing.id },
           data: {
-            pricingId: pricing.id,
-            group: line.group,
-            name: line.name,
-            rateBasis: line.rateBasis,
-            amount: line.amount,
-            sortOrder: sortOrder++,
+            ...(sums.has('FREIGHT') ? { freightAmount: sums.get('FREIGHT') } : {}),
+            ...(sums.has('INSURANCE') ? { insuranceAmount: sums.get('INSURANCE') } : {}),
+            ...(sums.has('OTHER') ? { otherCharges: sums.get('OTHER') } : {}),
+            ...(sums.has('OTHER') && !rfq.pricing?.otherChargesLabel && otherNames
+              ? { otherChargesLabel: otherNames }
+              : {}),
           },
         })
       }
@@ -302,8 +385,10 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
           after: {
             reference,
             currency: offerCurrency,
+            scope: deliveryOnly ? 'DELIVERY_ONLY' : 'FULL',
             pricedLines: pricedGoods.length,
-            addedServices: newServices.length,
+            addedServices: deliveryOnly ? newServices.length : 0,
+            charges: Object.fromEntries(sums),
           },
         },
         tx
@@ -311,7 +396,12 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
     })
 
     revalidatePath(`/admin/pricing/${reference}`)
-    return { ok: true, pricedLines: pricedGoods.length, addedServices: newServices.length }
+    return {
+      ok: true,
+      pricedLines: pricedGoods.length,
+      addedServices: deliveryOnly ? newServices.length : 0,
+      chargeFields: sums.size,
+    }
   } catch (error) {
     console.error('[extraction] applyExtraction failed:', error)
     return { ok: false, error: 'server' }

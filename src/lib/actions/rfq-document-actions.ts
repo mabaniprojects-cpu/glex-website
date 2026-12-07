@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
+import { ATTACHMENT_KINDS, DEFAULT_ATTACHMENT_KIND } from '@/lib/rfq-attachment-kinds'
 
 /**
  * Supplier and forwarder documents attached to a request.
@@ -27,7 +28,8 @@ export type DocumentActionResult =
 const attachSchema = z.object({
   reference: z.string().trim().min(3).max(40),
   fileId: z.string().uuid(),
-  label: z.string().trim().max(120).optional(),
+  /** Which box it was dropped in; see `@/lib/rfq-attachment-kinds`. */
+  kind: z.enum(ATTACHMENT_KINDS).default(DEFAULT_ATTACHMENT_KIND),
 })
 
 export async function attachRfqDocument(input: unknown): Promise<DocumentActionResult> {
@@ -36,7 +38,7 @@ export async function attachRfqDocument(input: unknown): Promise<DocumentActionR
   const parsed = attachSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: 'validation' }
 
-  const { reference, fileId, label } = parsed.data
+  const { reference, fileId, kind } = parsed.data
 
   try {
     const rfq = await db.rFQ.findFirst({
@@ -53,15 +55,23 @@ export async function attachRfqDocument(input: unknown): Promise<DocumentActionR
     })
     if (!file) return { ok: false, error: 'not_found' }
 
+    /**
+     * Scoped to the box as well as the file.
+     *
+     * One document can be both: Richardson Supply's sheet prices three kit
+     * lines and then charges for the air freight that moves them. Letting the
+     * same file sit in both boxes is how the desk uses each half of it,
+     * without either box having to apply figures it cannot show.
+     */
     const existing = await db.rFQAttachment.findFirst({
-      where: { rfqId: rfq.id, fileId },
+      where: { rfqId: rfq.id, fileId, label: kind },
       select: { id: true },
     })
     if (existing) return { ok: true }
 
     await db.$transaction(async (tx) => {
       await tx.rFQAttachment.create({
-        data: { rfqId: rfq.id, fileId, label: label || null },
+        data: { rfqId: rfq.id, fileId, label: kind },
       })
       // The file is claimed for the request so `/api/files/[id]` stops
       // treating it as an ownerless upload.
@@ -75,7 +85,7 @@ export async function attachRfqDocument(input: unknown): Promise<DocumentActionR
           action: 'rfq.document_attached',
           entityType: 'RFQ',
           entityId: rfq.id,
-          after: { reference, file: file.originalName, label: label || null },
+          after: { reference, file: file.originalName, kind },
         },
         tx
       )

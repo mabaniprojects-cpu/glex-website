@@ -9,6 +9,7 @@ import { ExtractionReview } from '@/components/admin/extraction-review'
 import { useRouter } from '@/i18n/navigation'
 import type { RequestLine } from '@/lib/ai/document-extraction'
 import { attachRfqDocument, removeRfqDocument } from '@/lib/actions/rfq-document-actions'
+import { kindApplies, type AttachmentKind } from '@/lib/rfq-attachment-kinds'
 import { RFQ_DOCUMENTS_PURPOSE } from '@/lib/storage/purposes'
 import { formatDate } from '@/lib/utils'
 
@@ -41,6 +42,8 @@ function readableSize(bytes: number): string {
 
 export function SupplierDocumentsPanel({
   reference,
+  kind,
+  deliveryOnly,
   documents,
   locale,
   offerCurrency,
@@ -48,6 +51,17 @@ export function SupplierDocumentsPanel({
   canExtract,
 }: {
   reference: string
+  /**
+   * Which half of the offer this box feeds.
+   *
+   * MATERIALS reads a supplier's own quotation and fills the item prices;
+   * SHIPPING reads a forwarder's rate sheet and fills the delivery charges.
+   * The desk says which at the moment they upload, because that is the one
+   * moment anybody knows for certain.
+   */
+  kind: AttachmentKind
+  /** Decides which box can do anything here; see `kindApplies`. */
+  deliveryOnly: boolean
   documents: AttachedDocument[]
   locale: string
   /**
@@ -75,6 +89,20 @@ export function SupplierDocumentsPanel({
   const [pending, startTransition] = React.useTransition()
   const [error, setError] = React.useState<string | null>(null)
 
+  const shipping = kind === 'SHIPPING'
+
+  /**
+   * Whether anything read here could be shown afterwards.
+   *
+   * A delivery-only offer has no goods table, so a unit price applied to it
+   * would sit in the record and appear nowhere. Rather than let the desk do
+   * work that silently evaporates, the box stays but says what it is for.
+   */
+  const applies = kindApplies(kind, deliveryOnly)
+
+  /** Two of these render side by side, so the heading id cannot be a constant. */
+  const headingId = `supplier-documents-${kind.toLowerCase()}`
+
   /**
    * The uploader's list is transient.
    *
@@ -87,7 +115,7 @@ export function SupplierDocumentsPanel({
     setError(null)
 
     for (const file of files) {
-      const result = await attachRfqDocument({ reference, fileId: file.id })
+      const result = await attachRfqDocument({ reference, fileId: file.id, kind })
       if (!result.ok) {
         setError(t('documentsError'))
         return
@@ -110,18 +138,26 @@ export function SupplierDocumentsPanel({
 
   return (
     <section
-      aria-labelledby="supplier-documents-heading"
-      className="border-border-subtle bg-surface mt-6 rounded-2xl border p-6"
+      aria-labelledby={headingId}
+      className="border-border-subtle bg-surface flex min-w-0 flex-col rounded-2xl border p-6"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="supplier-documents-heading" className="text-lg font-bold">
-          {t('documentsTitle')}
+        <h2 id={headingId} className="text-lg font-bold">
+          {shipping ? t('documentsTitleShipping') : t('documentsTitleMaterials')}
         </h2>
         <span className="text-foreground-muted shrink-0 text-xs font-medium">
           {t('documentsCount', { count: documents.length })}
         </span>
       </div>
-      <p className="text-foreground-muted mt-1 text-sm">{t('documentsHint')}</p>
+      <p className="text-foreground-muted mt-1 text-sm">
+        {shipping ? t('documentsHintShipping') : t('documentsHintMaterials')}
+      </p>
+
+      {!applies ? (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+          {t('documentsNotApplicable')}
+        </p>
+      ) : null}
 
       <div className="mt-4">
         <FileUpload
@@ -177,11 +213,13 @@ export function SupplierDocumentsPanel({
                 <Trash2 className="size-4 text-red-600" aria-hidden="true" />
               </Button>
 
-              {canExtract ? (
+              {canExtract && applies ? (
                 <div className="w-full">
                   <ExtractionReview
                     reference={reference}
                     attachmentId={document.id}
+                    kind={kind}
+                    deliveryOnly={deliveryOnly}
                     offerCurrency={offerCurrency}
                     requestLines={requestLines}
                   />
