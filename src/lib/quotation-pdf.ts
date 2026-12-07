@@ -190,7 +190,17 @@ export type QuotationDocumentInput = {
 const INK = '#0F2B22'
 const MUTED = '#6C7C73'
 const RULE = '#D9E0D3'
-const BAND = '#F2F5EF'
+/**
+ * The brand hues, sampled from the logo artwork rather than guessed: the two
+ * circles are #007850 and #D8B038. A document that sits beside the mark has
+ * to agree with it.
+ */
+const GREEN = '#017A4D'
+const DEEP = '#01462C'
+const GOLD = '#D8B038'
+const PAPER = '#FFFFFF'
+/** Alternate row tint. Light enough to survive a fax and a bad photocopier. */
+const STRIPE = '#F7F9F6'
 
 const MARGIN = 50
 const PAGE_WIDTH = 595.28
@@ -326,6 +336,14 @@ function amountInWords(ctx: Ctx, total: number, currency: string): string {
  */
 async function loadLogo(): Promise<Buffer | null> {
   try {
+    /**
+     * The full-colour mark - gold and green circles, wordmark, both taglines.
+     *
+     * The 640px variant, not the 3000px master. At 110pt wide this is already
+     * about 420 DPI, comfortably above print; the master works out near 2000
+     * DPI and adds some 370KB to every quotation for nothing a reader or a
+     * printer can see.
+     */
     return await readFile(path.join(process.cwd(), 'public', 'brand', 'glex-logo-nav@2x.png'))
   } catch (error) {
     console.error('[quotation-pdf] Logo unavailable, continuing without it:', error)
@@ -428,8 +446,12 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   doc.y = Math.max(issuerBottom, headerTop + (logo ? 76 : 70)) + 6
 
   // --- Title ---------------------------------------------------------------
-  rule(doc, 1.6, INK)
-  doc.y += 8
+  // Gold over green, both off the mark: the pairing is what makes a page read
+  // as GLEX's at arm's length, before any of the words are taken in.
+  rule(doc, 2.2, GOLD)
+  doc.y += 1
+  rule(doc, 0.6, GREEN)
+  doc.y += 9
 
   const titleTop = doc.y
   drawText(doc, t('title'), {
@@ -438,7 +460,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     width: 300,
     align: 'start',
     rtl,
-    size: 15,
+    size: 20,
     bold: true,
     color: INK,
     characterSpacing: rtl ? 0 : 1,
@@ -450,7 +472,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
       : input.reference,
     {
       x: MARGIN,
-      y: titleTop + 4,
+      y: titleTop + 8,
       width: CONTENT_WIDTH,
       align: 'end',
       rtl,
@@ -458,7 +480,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
       color: MUTED,
     }
   )
-  doc.y = titleTop + 24
+  doc.y = titleTop + 29
   rule(doc, 0.7, RULE)
   doc.y += 14
 
@@ -617,7 +639,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
   // length.
   doc.y += 4
   const grandTop = doc.y
-  doc.rect(place(totalsX, 240), grandTop, 240, 22).fill(BAND)
+  doc.rect(place(totalsX, 240), grandTop, 240, 22).fill(GREEN)
 
   drawText(doc, t('total') + '  ' + input.currency, {
     x: place(totalsX + 8, labelWidth - 8),
@@ -627,7 +649,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     rtl,
     size: 11,
     bold: true,
-    color: INK,
+    color: PAPER,
   })
   drawText(doc, money(input.total), {
     x: place(totalsX + labelWidth, valueWidth - 8),
@@ -637,7 +659,7 @@ export async function renderQuotationPdf(input: QuotationDocumentInput): Promise
     rtl,
     size: 11,
     bold: true,
-    color: INK,
+    color: PAPER,
   })
 
   doc.y = grandTop + 32
@@ -821,7 +843,9 @@ function continuationPage(ctx: Ctx, input: QuotationDocumentInput): void {
   )
 
   doc.y = top + 16
-  rule(doc, 0.7, RULE)
+  rule(doc, 1.4, GOLD)
+  doc.y += 0.8
+  rule(doc, 0.5, GREEN)
   doc.y += 12
 }
 
@@ -975,21 +999,21 @@ function tableHeader(ctx: Ctx): void {
   const { doc, rtl, t, place } = ctx
   const top = doc.y
 
-  // A tinted band rather than a rule: it separates the goods from everything
-  // above them at a glance, and it marks where the table restarts on a
-  // continuation page.
-  doc.rect(MARGIN, top, CONTENT_WIDTH, 15).fill(BAND)
+  // A solid band rather than a tint: it separates the goods from everything
+  // above them at a glance, marks where the table restarts on a continuation
+  // page, and is the strongest single cue that this came from GLEX.
+  doc.rect(MARGIN, top, CONTENT_WIDTH, 16).fill(DEEP)
 
   const head = (text: string, x: number, width: number, align: 'start' | 'end', offset = 0) =>
     drawText(doc, text, {
       x: place(x + offset, width - offset),
-      y: top + 4.5,
+      y: top + 5,
       width: width - offset,
       align,
       rtl,
       size: 6.5,
       bold: true,
-      color: MUTED,
+      color: PAPER,
       characterSpacing: rtl ? 0 : 0.8,
     })
 
@@ -1008,13 +1032,44 @@ function tableHeader(ctx: Ctx): void {
   x += COL.unitPrice
   head(t('colAmount'), x, COL.amount, 'end', 0)
 
-  doc.y = top + 15 + 8
+  doc.y = top + 16 + 8
 }
 
 function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
   const { doc, rtl, place, money, unitMoney, t } = ctx
   const top = doc.y
   let x = MARGIN
+
+  // The codes a customs broker and a buyer's purchasing system need, under
+  // the words a human reads. Built here rather than where it is drawn so the
+  // row can be measured first.
+  const detail = [
+    line.commodityCode ? t('commodityCode', { code: line.commodityCode }) : null,
+    line.detail,
+  ]
+    .filter(Boolean)
+    .join('   ·   ')
+
+  /**
+   * Every second row carries a faint tint, as on the reference document.
+   *
+   * It has to be painted before the text, and a PDF has no z-order to rescue
+   * a rectangle drawn afterwards - it would simply cover the row. So the two
+   * cells that can wrap are measured first and the band is drawn to fit. A
+   * description runs to three lines often enough that a fixed height would
+   * slice one.
+   */
+  if (number % 2 === 0) {
+    const measure = (text: string, width: number, size: number) =>
+      text ? measureText(doc, text, { x: 0, y: 0, width, size, color: INK, rtl }) : 0
+
+    const codeHeight = measure(line.itemCode ?? '', COL.code - 6, 8)
+    let bodyHeight = measure(line.description, COL.description - 8, 9.5)
+    if (detail) bodyHeight += 1 + measure(detail, COL.description - 8, 7)
+
+    const height = Math.max(codeHeight, bodyHeight, 13) + 7
+    doc.rect(MARGIN, top - 3.5, CONTENT_WIDTH, height).fill(STRIPE)
+  }
 
   drawText(doc, String(number), {
     x: place(x + 4, COL.item - 4),
@@ -1049,15 +1104,6 @@ function tableRow(ctx: Ctx, line: QuotationLineInput, number: number): void {
     size: 9.5,
     color: INK,
   })
-
-  // The codes a customs broker and a buyer's purchasing system need, under
-  // the words a human reads.
-  const detail = [
-    line.commodityCode ? t('commodityCode', { code: line.commodityCode }) : null,
-    line.detail,
-  ]
-    .filter(Boolean)
-    .join('   ·   ')
 
   if (detail) {
     descriptionBottom = drawText(doc, detail, {
@@ -1123,18 +1169,18 @@ function serviceTableHeader(ctx: Ctx): void {
   const { doc, rtl, t, place } = ctx
   const top = doc.y
 
-  doc.rect(MARGIN, top, CONTENT_WIDTH, 15).fill(BAND)
+  doc.rect(MARGIN, top, CONTENT_WIDTH, 16).fill(DEEP)
 
   const head = (text: string, x: number, width: number, align: 'start' | 'end', offset = 0) =>
     drawText(doc, text, {
       x: place(x + offset, width - offset),
-      y: top + 4.5,
+      y: top + 5,
       width: width - offset,
       align,
       rtl,
       size: 6.5,
       bold: true,
-      color: MUTED,
+      color: PAPER,
       characterSpacing: rtl ? 0 : 0.8,
     })
 
@@ -1145,7 +1191,7 @@ function serviceTableHeader(ctx: Ctx): void {
   x += SVC.basis
   head(t('colAmount'), x, SVC.amount, 'end')
 
-  doc.y = top + 15 + 8
+  doc.y = top + 16 + 8
 }
 
 /**
@@ -1170,20 +1216,26 @@ function serviceGroupLabel(ctx: Ctx, group: ServiceGroupName): string {
 /** The band naming a group. Nothing is drawn for a group with no charges. */
 function serviceGroupHeading(ctx: Ctx, label: string): void {
   const { doc, rtl, place } = ctx
+  const top = doc.y
+
+  // A short green keyline beside the name, rather than a filled band: three
+  // of these on one rate sheet would otherwise fight the table header above
+  // them for attention.
+  doc.rect(place(MARGIN, 3), top + 1.5, 3, 8).fill(GREEN)
 
   drawText(doc, label, {
-    x: place(MARGIN, CONTENT_WIDTH),
-    y: doc.y,
-    width: CONTENT_WIDTH,
+    x: place(MARGIN + 8, CONTENT_WIDTH - 8),
+    y: top,
+    width: CONTENT_WIDTH - 8,
     align: 'start',
     rtl,
     size: 7.5,
     bold: true,
-    color: INK,
+    color: DEEP,
     characterSpacing: rtl ? 0 : 0.6,
   })
 
-  doc.y += 13
+  doc.y = top + 13
 }
 
 function serviceRow(ctx: Ctx, service: QuotationServiceInput): void {
