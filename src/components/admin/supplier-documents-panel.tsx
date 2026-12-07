@@ -45,6 +45,7 @@ export function SupplierDocumentsPanel({
   locale,
   offerCurrency,
   requestLines,
+  canExtract,
 }: {
   reference: string
   documents: AttachedDocument[]
@@ -57,6 +58,15 @@ export function SupplierDocumentsPanel({
   offerCurrency: string | null
   /** The client's own lines, which extracted prices are matched onto. */
   requestLines: RequestLine[]
+  /**
+   * Whether reading a document is possible at all.
+   *
+   * False without an API key, and then the control is not rendered rather than
+   * rendered and failing. A button that always errors is worse than no button:
+   * it gets reported as a fault and costs confidence in the rest of the screen.
+   * Attaching documents stays useful on its own.
+   */
+  canExtract: boolean
 }) {
   const t = useTranslations('pricing')
   const common = useTranslations('common')
@@ -167,14 +177,16 @@ export function SupplierDocumentsPanel({
                 <Trash2 className="size-4 text-red-600" aria-hidden="true" />
               </Button>
 
-              <div className="w-full">
-                <ExtractionReview
-                  reference={reference}
-                  attachmentId={document.id}
-                  offerCurrency={offerCurrency}
-                  requestLines={requestLines}
-                />
-              </div>
+              {canExtract ? (
+                <div className="w-full">
+                  <ExtractionReview
+                    reference={reference}
+                    attachmentId={document.id}
+                    offerCurrency={offerCurrency}
+                    requestLines={requestLines}
+                  />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

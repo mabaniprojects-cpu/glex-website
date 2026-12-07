@@ -12,6 +12,7 @@ import { Link } from '@/i18n/navigation'
 import { routing } from '@/i18n/routing'
 import { getRfqForPricing } from '@/lib/admin'
 import { requirePermission } from '@/lib/auth-guards'
+import { isAiConfigured } from '@/lib/env'
 import { computeTotals, formatAmount } from '@/lib/quotation-pricing'
 import { formatDate, quotationItemCode, rfqClientName } from '@/lib/utils'
 
@@ -122,6 +123,7 @@ export default async function AdminPricingWorkspacePage({
         locale={locale}
         documents={rfq.attachments}
         offerCurrency={rfq.pricing?.currency ?? null}
+        canExtract={isAiConfigured()}
         requestLines={rfq.items.map((item) => ({
           id: item.id,
           name: item.name,
