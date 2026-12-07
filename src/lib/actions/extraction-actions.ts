@@ -1,6 +1,6 @@
 'use server'
 
-import type { ServiceGroup } from '@prisma/client'
+import { UnitOfMeasure, type ServiceGroup } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { recordAudit } from '@/lib/audit'
@@ -182,6 +182,26 @@ const applySchema = z.object({
       })
     )
     .max(200),
+  /**
+   * Lines the request does not have yet, taken from the document.
+   *
+   * A supplier answers "MEP" with twenty pipe sizes, and until now those had
+   * nowhere to go: the matcher correctly refused to attach them to a line
+   * that means something else, and nothing could create the lines they
+   * needed. These are those lines, as the document printed them.
+   */
+  newItems: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        quantity: z.string().trim().max(32),
+        unit: z.nativeEnum(UnitOfMeasure),
+        itemCode: z.string().trim().max(60).nullable(),
+        unitPrice: z.string().trim().min(1).max(32),
+        currency: z.string().trim().length(3),
+      })
+    )
+    .max(200),
   services: z
     .array(
       z.object({
@@ -198,7 +218,13 @@ const applySchema = z.object({
 })
 
 export type ApplyResult =
-  | { ok: true; pricedLines: number; addedServices: number; chargeFields: number }
+  | {
+      ok: true
+      pricedLines: number
+      addedLines: number
+      addedServices: number
+      chargeFields: number
+    }
   | {
       ok: false
       error:
@@ -223,9 +249,11 @@ export type ApplyResult =
  * the whole call, not just that line, because a partial apply would leave the
  * desk unsure which figures landed.
  *
- * Goods fill prices into lines the client already asked for; they never create
- * rows. Services are appended, since a forwarder's charges have no counterpart
- * in the request.
+ * Goods fill prices into lines the request already has. Where the request has
+ * no such line - a client who wrote "MEP" against a supplier who answered with
+ * twenty pipe sizes - the desk can have the line created from the document
+ * instead, which is the only way that offer ever gets itemised. Services are
+ * appended, since a forwarder's charges have no counterpart in the request.
  */
 export async function applyExtraction(input: unknown): Promise<ApplyResult> {
   const user = await requirePermission('rfq:quote')
@@ -233,11 +261,11 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
   const parsed = applySchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: 'validation' }
 
-  const { reference, currency, goods, services } = parsed.data
+  const { reference, currency, goods, services, newItems } = parsed.data
   const offerCurrency = currency.toUpperCase()
 
   // Re-run the refusal. The screen already did; this is the one that counts.
-  for (const line of [...goods, ...services]) {
+  for (const line of [...goods, ...newItems, ...services]) {
     if (line.currency.toUpperCase() !== offerCurrency) {
       return { ok: false, error: 'currency_mismatch' }
     }
@@ -249,6 +277,36 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
     const amount = parseAmount(line.unitPrice)
     if (amount.value === null) return { ok: false, error: 'unreadable_amount' }
     pricedGoods.push({ itemId: line.itemId, unitPrice: amount.value })
+  }
+
+  /**
+   * Lines to create, with their figures read again here.
+   *
+   * A quantity the document did not state becomes 1 rather than nothing: the
+   * line has to carry one for the total to mean anything, and a supplier's
+   * rate sheet quoting a price per metre against a size often states no
+   * quantity at all. The desk sees it on screen and corrects it where the
+   * client asked for more, which is the same thing they would do having typed
+   * the line themselves.
+   */
+  const createdLines: {
+    name: string
+    quantity: string
+    unit: UnitOfMeasure
+    itemCode: string | null
+    unitPrice: string
+  }[] = []
+  for (const line of newItems) {
+    const price = parseAmount(line.unitPrice)
+    if (price.value === null) return { ok: false, error: 'unreadable_amount' }
+    const quantity = parseAmount(line.quantity)
+    createdLines.push({
+      name: line.name,
+      quantity: quantity.value ?? '1',
+      unit: line.unit,
+      itemCode: line.itemCode?.trim() || null,
+      unitPrice: price.value,
+    })
   }
 
   const newServices: {
@@ -293,7 +351,9 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
      * would be invisible rather than written and lost.
      */
     const deliveryOnly = rfq.pricing?.quotationScope === 'DELIVERY_ONLY'
-    if (deliveryOnly && pricedGoods.length > 0) return { ok: false, error: 'not_applicable' }
+    if (deliveryOnly && (pricedGoods.length > 0 || createdLines.length > 0)) {
+      return { ok: false, error: 'not_applicable' }
+    }
 
     // Every priced line must belong to THIS request. An item id alone must not
     // be enough to write a price onto somebody else's quotation.
@@ -348,6 +408,23 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
         })
       }
 
+      // Appended after whatever is already there, so the order the supplier
+      // quoted in survives and an existing line does not move under the desk.
+      let lineOrder = await tx.rFQItem.count({ where: { rfqId: rfq.id } })
+      for (const line of createdLines) {
+        await tx.rFQItem.create({
+          data: {
+            rfqId: rfq.id,
+            name: line.name,
+            quantity: line.quantity,
+            unit: line.unit,
+            itemCode: line.itemCode,
+            unitPrice: line.unitPrice,
+            sortOrder: lineOrder++,
+          },
+        })
+      }
+
       if (deliveryOnly) {
         let sortOrder = pricing.services.reduce((max, s) => Math.max(max, s.sortOrder + 1), 0)
         for (const line of newServices) {
@@ -387,6 +464,7 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
             currency: offerCurrency,
             scope: deliveryOnly ? 'DELIVERY_ONLY' : 'FULL',
             pricedLines: pricedGoods.length,
+            addedLines: createdLines.length,
             addedServices: deliveryOnly ? newServices.length : 0,
             charges: Object.fromEntries(sums),
           },
@@ -399,6 +477,7 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
     return {
       ok: true,
       pricedLines: pricedGoods.length,
+      addedLines: createdLines.length,
       addedServices: deliveryOnly ? newServices.length : 0,
       chargeFields: sums.size,
     }

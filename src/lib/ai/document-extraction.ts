@@ -341,6 +341,73 @@ export function reconciles(line: {
   return difference <= tolerance
 }
 
+// --- Turning a document's line into a line of the offer ---------------------
+
+/**
+ * The unit a document printed, as one of the units the offer can hold.
+ *
+ * Suppliers write units however they like - "m", "MTR", "Mtrs", "LM", "No.",
+ * "PCS", "EA" - and the offer stores one of thirteen fixed values. This maps
+ * what they wrote onto what we keep, and falls back to PIECE, which is what
+ * someone typing the line by hand would have chosen for a unit they could not
+ * place.
+ *
+ * Deliberately conservative. A unit that cannot be recognised is a cosmetic
+ * problem on a line the desk is looking at anyway; a unit guessed wrong turns
+ * a price per metre into a price per tonne. So only the spellings that are
+ * unambiguous are mapped, and SQUARE_METER and CUBIC_METER are matched before
+ * METER, because "m2" contains "m".
+ */
+/**
+ * Mirrors `UnitOfMeasure` in the schema.
+ *
+ * Repeated here rather than imported because this module is client-safe and
+ * the Prisma client is not. A test asserts the two lists stay identical, so
+ * the copy cannot drift.
+ */
+export const OFFER_UNITS = [
+  'PIECE',
+  'BOX',
+  'CARTON',
+  'PACK',
+  'PALLET',
+  'KILOGRAM',
+  'TON',
+  'METER',
+  'SQUARE_METER',
+  'CUBIC_METER',
+  'ROLL',
+  'SET',
+  'CONTAINER',
+] as const
+export type OfferUnit = (typeof OFFER_UNITS)[number]
+
+const UNIT_SPELLINGS: [RegExp, OfferUnit][] = [
+  [/^(m2|sqm|sq\.?m|m\^?2|square ?met(er|re)s?)$/i, 'SQUARE_METER'],
+  [/^(m3|cbm|cu\.?m|m\^?3|cubic ?met(er|re)s?)$/i, 'CUBIC_METER'],
+  [/^(m|mtr|mtrs|mts|lm|rm|met(er|re)s?|linear ?met(er|re)s?)$/i, 'METER'],
+  [/^(kg|kgs|kilo(gram)?s?)$/i, 'KILOGRAM'],
+  [/^(t|mt|ton(ne)?s?|metric ?ton(ne)?s?)$/i, 'TON'],
+  [/^(pc|pcs|pce|pces|ea|each|no|nos|no\.|unit|units|piece|pieces)$/i, 'PIECE'],
+  [/^(box|boxes|bx)$/i, 'BOX'],
+  [/^(ctn|ctns|carton|cartons)$/i, 'CARTON'],
+  [/^(pack|packs|pkt|pkts|packet|packets)$/i, 'PACK'],
+  [/^(plt|plts|pallet|pallets)$/i, 'PALLET'],
+  [/^(roll|rolls|rl)$/i, 'ROLL'],
+  [/^(set|sets)$/i, 'SET'],
+  [/^(cntr|container|containers|fcl|40hc|40'hc|20gp|40gp)$/i, 'CONTAINER'],
+]
+
+/** One of the offer's units, defaulting to PIECE where the document is unclear. */
+export function unitFromDocument(printed: string | null | undefined): OfferUnit {
+  const value = (printed ?? '').trim().replace(/\.$/, '')
+  if (value === '') return 'PIECE'
+  for (const [pattern, unit] of UNIT_SPELLINGS) {
+    if (pattern.test(value)) return unit
+  }
+  return 'PIECE'
+}
+
 // --- Where a forwarder's charge lands on a full offer -----------------------
 
 /**

@@ -1,6 +1,6 @@
 'use client'
 
-import { Calculator, Plus, Save, Trash2 } from 'lucide-react'
+import { Calculator, Loader2, Plus, Save, Trash2 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { useRouter } from '@/i18n/navigation'
 import { localeLabels, locales } from '@/i18n/routing'
 import { lookupLastCosts } from '@/lib/actions/item-lookup-actions'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
+import { removeRfqLine } from '@/lib/actions/rfq-line-actions'
 import type { LastCost } from '@/lib/item-lookup'
 import {
   computeDeliveryTotals,
@@ -205,6 +206,10 @@ function PricingForm({
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
   const [message, setMessage] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  /** The line currently being removed, so only its own control spins. */
+  const [removing, setRemoving] = React.useState<string | null>(null)
+  /** The line whose remove control has been clicked once and is awaiting the second. */
+  const [armed, setArmed] = React.useState<string | null>(null)
 
   const [prices, setPrices] = React.useState<Record<string, string>>(() =>
     Object.fromEntries(items.map((item) => [item.id, initialAmount(item.unitPrice)]))
@@ -283,6 +288,35 @@ function PricingForm({
       case 'EXTRAS':
         return t('groupExtras')
     }
+  }
+
+  /**
+   * Removing a line, in two clicks rather than a browser dialog.
+   *
+   * This is the only control on the screen that destroys something - the line
+   * and the figures typed against it - so it should not fire on a stray
+   * click. The first click arms the row and the second one removes it, which
+   * keeps the warning where the thing being removed is. Nothing else in this
+   * codebase uses `window.confirm`, and a native dialog would be the only one
+   * in the product.
+   */
+  function onRemoveLine(itemId: string) {
+    if (armed !== itemId) {
+      setArmed(itemId)
+      return
+    }
+    setArmed(null)
+    setMessage(null)
+    setRemoving(itemId)
+    startTransition(async () => {
+      const result = await removeRfqLine({ reference, itemId })
+      setRemoving(null)
+      if (!result.ok) {
+        setMessage({ kind: 'error', text: common('errorBody') })
+        return
+      }
+      router.refresh()
+    })
   }
 
   function save() {
@@ -400,6 +434,9 @@ function PricingForm({
                 <th scope="col" className="py-2 text-end font-semibold">
                   {t('lineTotal')}
                 </th>
+                <th scope="col" className="w-8 py-2">
+                  <span className="sr-only">{t('removeLineColumn')}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -479,6 +516,35 @@ function PricingForm({
                       ) : (
                         formatAmount(lineTotal)
                       )}
+                    </td>
+                    {/* An offer can only be issued when every line carries a
+                        price, so a line that should not be on it has to be
+                        removable - otherwise the way past the check is to
+                        invent a figure for it. */}
+                    <td className="py-3 ps-1 text-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size={armed === item.id ? 'sm' : 'icon'}
+                        disabled={removing === item.id}
+                        onClick={() => onRemoveLine(item.id)}
+                        onBlur={() => setArmed((current) => (current === item.id ? null : current))}
+                        aria-label={
+                          armed === item.id
+                            ? t('removeLineConfirm', { item: item.name })
+                            : t('removeLine', { item: item.name })
+                        }
+                      >
+                        {removing === item.id ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : armed === item.id ? (
+                          <span className="text-xs font-semibold text-red-700">
+                            {t('removeLineColumn')}
+                          </span>
+                        ) : (
+                          <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+                        )}
+                      </Button>
                     </td>
                   </tr>
                 )

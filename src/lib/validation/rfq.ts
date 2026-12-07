@@ -40,10 +40,7 @@ export const rfqSubmitSchema = z.object({
     .string()
     .optional()
     .or(z.literal(''))
-    .refine(
-      (value) => !value || !Number.isNaN(Date.parse(value)),
-      { message: 'invalidDate' }
-    ),
+    .refine((value) => !value || !Number.isNaN(Date.parse(value)), { message: 'invalidDate' }),
 
   // Requirements
   preferredBrands: z.string().trim().max(500).optional().or(z.literal('')),
@@ -122,13 +119,28 @@ export const directQuotationSchema = z
     // rfqItemSchema is shared with the PUBLIC request form, where a code of
     // ours would mean nothing to the client typing it. The code is extended
     // on only here, where a staff member is raising the offer.
+    /**
+     * Optional here, and only here. The public form still demands a line.
+     *
+     * A client knows what they are asking for; a member of staff raising an
+     * offer from an emailed enquiry often does not yet. The line list is
+     * sitting in the supplier's quotation, which can only be uploaded on the
+     * NEXT screen - so demanding it on this one asks someone to invent
+     * something. They did: a request came in reading "MEP, quantity 1,
+     * Piece", because that was the shortest thing that would pass this rule,
+     * and the twenty pipe sizes the supplier actually quoted then had no line
+     * to land on.
+     *
+     * Nothing is lost by allowing none. An offer still cannot be ISSUED until
+     * every line carries a price, so an empty quotation can be started and
+     * never sent.
+     */
     items: z
       .array(
         rfqItemSchema.extend({
           itemCode: z.string().trim().max(60).optional().or(z.literal('')),
         })
       )
-      .min(1, 'atLeastOneItem')
       .max(100),
 
     /** An existing client organization, or `""` for somebody new. */

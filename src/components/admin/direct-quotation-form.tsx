@@ -70,7 +70,17 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
       requiredDeliveryDate: '',
       projectName: '',
       notes: '',
-      items: [{ name: '', quantity: 1, unit: 'PIECE', itemCode: '', brand: '', specification: '' }],
+      /**
+       * No line to begin with.
+       *
+       * Whoever is raising this often has the client and the destination but
+       * not the list - that is sitting in a supplier's quotation they can
+       * only upload once the offer exists. Starting with an empty row invites
+       * a placeholder, and a placeholder has to be priced before the offer
+       * can be issued. They can add lines here if they know them, or let the
+       * supplier's document fill them in on the next screen.
+       */
+      items: [],
     },
   })
 
@@ -168,6 +178,12 @@ export function DirectQuotationForm({ organizations }: { organizations: ClientOp
           {rfqT('items')}
         </h2>
         <p className="text-glex-green-800/70 mt-1 text-sm">{t('itemsHint')}</p>
+
+        {fields.length === 0 ? (
+          <p className="border-border-subtle text-foreground-muted mt-4 rounded-xl border border-dashed px-4 py-5 text-sm">
+            {t('itemsOptional')}
+          </p>
+        ) : null}
 
         <ul className="mt-5 space-y-4">
           {fields.map((field, index) => (

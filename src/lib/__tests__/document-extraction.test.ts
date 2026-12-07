@@ -16,6 +16,8 @@ import {
   EXTRACTION_PROMPT,
   defaultDestination,
   sumToTwoDecimals,
+  unitFromDocument,
+  OFFER_UNITS,
 } from '@/lib/ai/document-extraction'
 
 /**
@@ -845,7 +847,6 @@ describe('a document that is not a quotation', () => {
   })
 })
 
-
 // --- Folding a forwarder's charges into a full offer ------------------------
 
 describe('sumToTwoDecimals', () => {
@@ -905,12 +906,90 @@ describe('defaultDestination', () => {
     expect(defaultDestination({ group: 'EXTRAS', name: 'Cargo insurance (all risks)' })).toBe(
       'INSURANCE'
     )
-    expect(defaultDestination({ group: 'EXTRAS', name: 'Assurance marchandises' })).toBe('INSURANCE')
+    expect(defaultDestination({ group: 'EXTRAS', name: 'Assurance marchandises' })).toBe(
+      'INSURANCE'
+    )
     expect(defaultDestination({ group: 'EXTRAS', name: 'التأمين على البضاعة' })).toBe('INSURANCE')
   })
 
   it('does not mistake a freight charge for insurance', () => {
     expect(defaultDestination({ group: 'MAIN_TRANSPORT', name: 'Air freight' })).toBe('FREIGHT')
     expect(defaultDestination({ group: 'EXTRAS', name: 'Terminal handling' })).toBe('OTHER')
+  })
+})
+
+// --- A supplier's line becoming a line of the offer ------------------------
+
+describe('unitFromDocument', () => {
+  /**
+   * Interplast quoted twenty UPVC and PPR pipe sizes against a request that
+   * read "MEP, quantity 1, Piece". Those lines can now be added to the offer,
+   * which means the unit each was priced in has to survive the trip.
+   */
+  it('reads the spellings suppliers actually use for a metre', () => {
+    for (const printed of ['m', 'M', 'mtr', 'Mtrs', 'LM', 'metre', 'meters', 'linear meter']) {
+      expect(unitFromDocument(printed)).toBe('METER')
+    }
+  })
+
+  it('does not read an area or a volume as a length', () => {
+    // "m2" contains "m", which is the whole reason these are matched first.
+    for (const printed of ['m2', 'M2', 'sqm', 'sq.m', 'square metre']) {
+      expect(unitFromDocument(printed)).toBe('SQUARE_METER')
+    }
+    for (const printed of ['m3', 'CBM', 'cu.m', 'cubic meters']) {
+      expect(unitFromDocument(printed)).toBe('CUBIC_METER')
+    }
+  })
+
+  it('reads the common piece and weight spellings', () => {
+    for (const printed of ['PCS', 'ea', 'Each', 'No.', 'nos', 'unit']) {
+      expect(unitFromDocument(printed)).toBe('PIECE')
+    }
+    expect(unitFromDocument('KG')).toBe('KILOGRAM')
+    expect(unitFromDocument('MT')).toBe('TON')
+    expect(unitFromDocument('CTN')).toBe('CARTON')
+  })
+
+  /**
+   * A unit nobody recognises is a cosmetic problem on a line the desk is
+   * looking at anyway. A unit guessed wrong turns a price per metre into a
+   * price per tonne, so anything unclear becomes PIECE rather than a guess.
+   */
+  it('falls back to PIECE rather than guessing', () => {
+    expect(unitFromDocument(null)).toBe('PIECE')
+    expect(unitFromDocument('')).toBe('PIECE')
+    expect(unitFromDocument('   ')).toBe('PIECE')
+    expect(unitFromDocument('bundle')).toBe('PIECE')
+    expect(unitFromDocument('lot')).toBe('PIECE')
+  })
+
+  it('only ever returns a unit the offer can hold', () => {
+    const samples = ['m', 'm2', 'kg', 'PCS', 'CTN', 'roll', 'set', '40HC', 'nonsense', '']
+    for (const printed of samples) {
+      expect(OFFER_UNITS).toContain(unitFromDocument(printed))
+    }
+  })
+})
+
+describe('OFFER_UNITS', () => {
+  /**
+   * Copied from the schema because this module is client-safe and the Prisma
+   * client is not. This is the guard that stops the copy drifting: a unit
+   * added to the database and not here would be unreachable, and one removed
+   * there would be written as an invalid value.
+   */
+  it('matches UnitOfMeasure in the schema exactly', async () => {
+    const { readFileSync } = await import('node:fs')
+    const schema = readFileSync('prisma/schema.prisma', 'utf8')
+    const block = schema.match(/enum UnitOfMeasure \{([^}]*)\}/)
+    expect(block).not.toBeNull()
+
+    const inSchema = block![1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('//'))
+
+    expect([...OFFER_UNITS].sort()).toEqual(inSchema.sort())
   })
 })

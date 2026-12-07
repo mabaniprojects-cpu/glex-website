@@ -10,6 +10,8 @@ import {
   matchGoodsToRequest,
   reviewProposal,
   sumToTwoDecimals,
+  unitFromDocument,
+  type OfferUnit,
   type ChargeDestination,
   type ExtractionProposal,
   type ProposedServiceLine,
@@ -57,6 +59,7 @@ export function ExtractionReview({
   requestLines: RequestLine[]
 }) {
   const t = useTranslations('pricing')
+  const units = useTranslations('units')
   const router = useRouter()
 
   const shipping = kind === 'SHIPPING'
@@ -113,6 +116,11 @@ export function ExtractionReview({
     }
   }
 
+  /** The unit as the rest of the admin writes it, for the "add" label. */
+  function unitLabel(unit: OfferUnit): string {
+    return units(unit)
+  }
+
   function destinationLabel(destination: ChargeDestination): string {
     switch (destination) {
       case 'FREIGHT':
@@ -161,11 +169,24 @@ export function ExtractionReview({
     (row) => row.entry.verdict.accept && row.match?.itemId && !skipped.has(row.key)
   )
 
+  /**
+   * Readable lines the request has no home for, which the desk can add.
+   *
+   * This is the case the feature was built for and could not do. A client
+   * writes "MEP, quantity 1"; the supplier answers with twenty pipe sizes.
+   * The matcher is right to refuse them - they are not that line - and until
+   * the desk could create lines, twenty perfectly good prices had nowhere to
+   * go and the screen reported "0 ready to apply".
+   */
+  const addableGoods = goodsRows.filter(
+    (row) => row.entry.verdict.accept && !row.match?.itemId && !skipped.has(row.key)
+  )
+
   const applicableServices = serviceRows.filter(
     (row) => row.entry.verdict.accept && !skipped.has(row.key)
   )
 
-  const total = applicableGoods.length + applicableServices.length
+  const total = applicableGoods.length + addableGoods.length + applicableServices.length
 
   const refusedHere =
     goodsRows.filter((row) => !row.entry.verdict.accept).length +
@@ -266,6 +287,14 @@ export function ExtractionReview({
           ? (proposal.currency ?? offerCurrency)
           : offerCurrency,
       })),
+      newItems: addableGoods.map((row) => ({
+        name: row.entry.line.description,
+        quantity: row.entry.line.quantity.value ?? '',
+        unit: unitFromDocument(row.entry.line.unit),
+        itemCode: row.entry.line.itemCode,
+        unitPrice: row.entry.line.unitPrice.value!,
+        currency: proposal.currency ?? currency ?? '',
+      })),
       services: applicableServices.map((row) => ({
         group: row.entry.line.group,
         name: row.entry.line.name,
@@ -341,8 +370,13 @@ export function ExtractionReview({
       {/* The two counts that decide whether this can be skimmed or must be read
           against the original. Counted across this box's own rows only: the
           other half of the document is not this box's business. */}
+      {/* Counted across this box's own rows only: the other half of the
+          document is not this box's business. "New" is called out separately
+          because adding lines to the request is a bigger thing than filling a
+          price into one that exists. */}
       <p className="mt-2 text-xs font-medium">
         {t('reviewCounts', { ready: total, refused: refusedHere })}
+        {addableGoods.length > 0 ? ' · ' + t('reviewNewLines', { count: addableGoods.length }) : ''}
       </p>
 
       {warnedHere > 0 ? (
@@ -362,8 +396,11 @@ export function ExtractionReview({
       {goodsRows.length > 0 ? (
         <ul className="mt-3 space-y-1.5">
           {goodsRows.map(({ entry, match, key }) => {
+            // An unmatched line is no longer blocked: it is offered as a new
+            // line of the offer, which is the only way a supplier's twenty
+            // sizes ever reach a request that asked for one thing.
             const unmatched = entry.verdict.accept && !match?.itemId
-            const blocked = !entry.verdict.accept || unmatched
+            const blocked = !entry.verdict.accept
             const warned = !blocked && entry.warnings.length > 0
             return (
               <li
@@ -396,7 +433,9 @@ export function ExtractionReview({
                   {!entry.verdict.accept ? (
                     <span className="font-medium text-red-700">{reason(entry.verdict.reason)}</span>
                   ) : unmatched ? (
-                    <span className="font-medium text-amber-700">{t('refusedNoMatch')}</span>
+                    <span className="text-glex-green-800 font-medium">
+                      {t('addAsNewLine', { unit: unitLabel(unitFromDocument(entry.line.unit)) })}
+                    </span>
                   ) : warned ? (
                     <span className="font-medium text-amber-700">{t('warnedReconcile')}</span>
                   ) : (
