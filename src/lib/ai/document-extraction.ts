@@ -277,3 +277,126 @@ export function toProposal(raw: Extraction): ExtractionProposal {
     unreadable,
   }
 }
+
+// --- Whether a proposed line may be applied to the draft --------------------
+
+/**
+ * Why a proposed line cannot be accepted into the pricing draft.
+ *
+ * `currency_mismatch` is the one with teeth. A forwarder's sheet routinely
+ * mixes currencies - a Kuehne + Nagel rate carries its ocean freight in USD
+ * and the local bill-of-lading fee in SAR, because their own terms invoice
+ * local charges in the local currency. `RfqServiceLine.amount` has no currency
+ * of its own; it inherits the offer's. So SAR 175 applied to a USD offer
+ * becomes $175, and after margin the client is billed $183.75 for something
+ * worth $49. Nearly four times over, with nothing on screen to show it.
+ */
+export type RefusalReason =
+  'no_description' | 'no_amount' | 'unreadable_amount' | 'currency_mismatch' | 'currency_unknown'
+
+export type LineVerdict = { accept: true } | { accept: false; reason: RefusalReason }
+
+const ACCEPT: LineVerdict = { accept: true }
+const refuse = (reason: RefusalReason): LineVerdict => ({ accept: false, reason })
+
+/**
+ * The currency a line is actually denominated in.
+ *
+ * A line states its own currency only where it differs from the rest of the
+ * document, so an absent one inherits the document's. Null when neither says.
+ */
+export function effectiveCurrency(
+  lineCurrency: string | null,
+  documentCurrency: string | null
+): string | null {
+  return lineCurrency ?? documentCurrency
+}
+
+/**
+ * Whether a freight charge may be applied to the draft.
+ *
+ * Refuses rather than converts. Converting would need a rate, and the only
+ * rate on the document is one the forwarder marked "for indication only" -
+ * K+N's implies 3.6917 SAR/USD against a currency pegged at 3.75. Guessing at
+ * someone else's exchange rate is not something this should do quietly.
+ */
+export function serviceLineVerdict(
+  line: ProposedServiceLine,
+  documentCurrency: string | null,
+  offerCurrency: string
+): LineVerdict {
+  if (line.name.trim() === '') return refuse('no_description')
+  if (line.amount.reason === 'empty') return refuse('no_amount')
+  if (line.amount.value === null) return refuse('unreadable_amount')
+
+  const currency = effectiveCurrency(line.currency, documentCurrency)
+  if (currency === null) return refuse('currency_unknown')
+  if (currency !== offerCurrency) return refuse('currency_mismatch')
+
+  return ACCEPT
+}
+
+/**
+ * Whether a goods line's cost may be applied to the draft.
+ *
+ * A goods quotation is denominated once for the whole document, so the
+ * currency question is settled at the header rather than per line.
+ */
+export function goodsLineVerdict(
+  line: ProposedGoodsLine,
+  documentCurrency: string | null,
+  offerCurrency: string
+): LineVerdict {
+  if (line.description.trim() === '') return refuse('no_description')
+  if (line.unitPrice.reason === 'empty') return refuse('no_amount')
+  if (line.unitPrice.value === null) return refuse('unreadable_amount')
+
+  if (documentCurrency === null) return refuse('currency_unknown')
+  if (documentCurrency !== offerCurrency) return refuse('currency_mismatch')
+
+  return ACCEPT
+}
+
+export type ReviewedProposal = {
+  goods: { line: ProposedGoodsLine; verdict: LineVerdict }[]
+  services: { line: ProposedServiceLine; verdict: LineVerdict }[]
+  acceptable: number
+  refused: number
+  reasons: Partial<Record<RefusalReason, number>>
+}
+
+/**
+ * Judges every line against the offer being priced.
+ *
+ * The desk still confirms each accepted line by hand; this only decides what
+ * may be offered for acceptance at all. A refused line is never silently
+ * dropped - it is shown with its reason, so the figure can be typed.
+ */
+export function reviewProposal(
+  proposal: ExtractionProposal,
+  offerCurrency: string
+): ReviewedProposal {
+  const goods = proposal.goods.map((line) => ({
+    line,
+    verdict: goodsLineVerdict(line, proposal.currency, offerCurrency),
+  }))
+  const services = proposal.services.map((line) => ({
+    line,
+    verdict: serviceLineVerdict(line, proposal.currency, offerCurrency),
+  }))
+
+  const reasons: Partial<Record<RefusalReason, number>> = {}
+  let acceptable = 0
+  let refused = 0
+
+  for (const { verdict } of [...goods, ...services]) {
+    if (verdict.accept) {
+      acceptable++
+    } else {
+      refused++
+      reasons[verdict.reason] = (reasons[verdict.reason] ?? 0) + 1
+    }
+  }
+
+  return { goods, services, acceptable, refused, reasons }
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  goodsLineVerdict,
+  reviewProposal,
+  serviceLineVerdict,
   toProposal,
   type Extraction,
   goodsLineIsUsable,
@@ -287,5 +290,175 @@ describe('toProposal', () => {
   it('drops empty notes rather than showing blank rows', () => {
     const proposal = toProposal({ ...bahra, notes: ['  ', 'Valid 1 day', ''] })
     expect(proposal.notes).toEqual(['Valid 1 day'])
+  })
+})
+
+describe('refusing a line that cannot be applied', () => {
+  /**
+   * The real Kuehne + Nagel rate sheet, as extraction read it.
+   *
+   * Two charges in USD and a local bill-of-lading fee in SAR - not an
+   * oversight by the forwarder but their stated policy: "all charges will be
+   * invoiced in local currency of the invoicing country".
+   */
+  const kuehneNagel: Extraction = {
+    documentKind: 'FREIGHT',
+    supplierName: 'Kuehne + Nagel Ltd.',
+    documentReference: 'FEJED261123000401',
+    issuedOn: '23.11.2026',
+    currency: 'USD',
+    validity: '23.11.2026 - 31.12.2026',
+    goodsLines: [],
+    serviceLines: [
+      {
+        group: 'ORIGIN',
+        name: 'Precarriage',
+        rateBasis: 'Container',
+        amount: '1,280.00',
+        currency: 'USD',
+      },
+      {
+        group: 'MAIN_TRANSPORT',
+        name: 'Seafreight',
+        rateBasis: 'Container',
+        amount: '1,620.00',
+        currency: 'USD',
+      },
+      {
+        group: 'EXTRAS',
+        name: 'B/L Fee Export',
+        rateBasis: 'Shipment',
+        amount: '175.00',
+        currency: 'SAR',
+      },
+    ],
+    notes: [],
+  }
+
+  /**
+   * The failure this whole guard exists for. SAR 175 applied to a USD offer
+   * becomes $175; after the 5% margin the client is billed $183.75 for a
+   * charge worth about $49.
+   */
+  it('refuses a charge quoted in a currency the offer is not in', () => {
+    const reviewed = reviewProposal(toProposal(kuehneNagel), 'USD')
+
+    expect(reviewed.acceptable).toBe(2)
+    expect(reviewed.refused).toBe(1)
+    expect(reviewed.reasons.currency_mismatch).toBe(1)
+
+    const blFee = reviewed.services.find((s) => s.line.name === 'B/L Fee Export')!
+    expect(blFee.verdict).toEqual({ accept: false, reason: 'currency_mismatch' })
+  })
+
+  it('accepts the charges that are in the offer currency', () => {
+    const reviewed = reviewProposal(toProposal(kuehneNagel), 'USD')
+    const accepted = reviewed.services.filter((s) => s.verdict.accept).map((s) => s.line.name)
+    expect(accepted).toEqual(['Precarriage', 'Seafreight'])
+  })
+
+  // Pricing the same sheet as a SAR offer inverts it - which is the point:
+  // the rule is about the offer, not about any one currency being "right".
+  it('refuses the other two when the offer is priced in SAR', () => {
+    const reviewed = reviewProposal(toProposal(kuehneNagel), 'SAR')
+    expect(reviewed.acceptable).toBe(1)
+    expect(reviewed.reasons.currency_mismatch).toBe(2)
+  })
+
+  it('lets a line with no stated currency inherit the document', () => {
+    const line = toProposal({
+      ...kuehneNagel,
+      serviceLines: [{ ...kuehneNagel.serviceLines[0], currency: null }],
+    }).services[0]
+
+    expect(serviceLineVerdict(line, 'USD', 'USD')).toEqual({ accept: true })
+    expect(serviceLineVerdict(line, 'USD', 'SAR')).toEqual({
+      accept: false,
+      reason: 'currency_mismatch',
+    })
+  })
+
+  // Assuming SAR because the supplier is Saudi is exactly the guess that puts
+  // a wrong figure on an offer, so an unstated currency is refused outright.
+  it('refuses when no currency is stated anywhere', () => {
+    const line = toProposal({
+      ...kuehneNagel,
+      currency: null,
+      serviceLines: [{ ...kuehneNagel.serviceLines[0], currency: null }],
+    }).services[0]
+
+    expect(serviceLineVerdict(line, null, 'USD')).toEqual({
+      accept: false,
+      reason: 'currency_unknown',
+    })
+  })
+
+  it('refuses an amount it could not read', () => {
+    const line = toProposal({
+      ...kuehneNagel,
+      serviceLines: [{ ...kuehneNagel.serviceLines[0], amount: '1.234,56' }],
+    }).services[0]
+
+    expect(serviceLineVerdict(line, 'USD', 'USD')).toEqual({
+      accept: false,
+      reason: 'unreadable_amount',
+    })
+  })
+
+  it('separates a missing amount from an unreadable one', () => {
+    const line = toProposal({
+      ...kuehneNagel,
+      serviceLines: [{ ...kuehneNagel.serviceLines[0], amount: null }],
+    }).services[0]
+
+    expect(serviceLineVerdict(line, 'USD', 'USD')).toEqual({ accept: false, reason: 'no_amount' })
+  })
+
+  it('refuses a charge with no name', () => {
+    const line = toProposal({
+      ...kuehneNagel,
+      serviceLines: [{ ...kuehneNagel.serviceLines[0], name: '   ' }],
+    }).services[0]
+
+    expect(serviceLineVerdict(line, 'USD', 'USD')).toEqual({
+      accept: false,
+      reason: 'no_description',
+    })
+  })
+
+  it('applies the same currency rule to a goods quotation', () => {
+    const bahraLines = toProposal({
+      documentKind: 'GOODS',
+      supplierName: 'Bahra',
+      documentReference: '10322214-1',
+      issuedOn: '01/12/2026',
+      currency: 'SAR',
+      validity: null,
+      goodsLines: [
+        {
+          itemCode: '14511308',
+          description: 'Cu / XLPE / PVC 1kV 4X10 mm2',
+          quantity: '2,205.00',
+          unit: 'm',
+          unitPrice: '22.8047',
+          lineTotal: '50,284.36',
+        },
+      ],
+      serviceLines: [],
+      notes: [],
+    }).goods
+
+    expect(goodsLineVerdict(bahraLines[0], 'SAR', 'SAR')).toEqual({ accept: true })
+    expect(goodsLineVerdict(bahraLines[0], 'SAR', 'USD')).toEqual({
+      accept: false,
+      reason: 'currency_mismatch',
+    })
+  })
+
+  // A refused line must never vanish. The desk has to see it to type it.
+  it('keeps every line in the review, accepted or not', () => {
+    const reviewed = reviewProposal(toProposal(kuehneNagel), 'USD')
+    expect(reviewed.services).toHaveLength(3)
+    expect(reviewed.acceptable + reviewed.refused).toBe(3)
   })
 })
