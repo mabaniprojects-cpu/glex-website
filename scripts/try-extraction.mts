@@ -2,7 +2,13 @@ import 'dotenv/config'
 import { readFileSync } from 'node:fs'
 import { anthropic } from '@ai-sdk/anthropic'
 import { generateObject } from 'ai'
-import { EXTRACTION_PROMPT, extractionSchema, toProposal } from '../src/lib/ai/document-extraction'
+import {
+  EXTRACTION_PROMPT,
+  extractionSchema,
+  reconciles,
+  reviewProposal,
+  toProposal,
+} from '../src/lib/ai/document-extraction'
 
 /**
  * Runs the extraction against a real document and prints what came back.
@@ -92,6 +98,63 @@ if (proposal.services.length) {
 console.log('')
 console.log('=== NOTES ===')
 for (const note of proposal.notes) console.log('  - ' + note.slice(0, 110))
+
+/**
+ * What the desk would be shown.
+ *
+ * The transcription above is only half the question. The other half is which
+ * of those lines the rules would let anyone apply, and that is where the
+ * defects this harness found actually lived: a document read perfectly and
+ * then refused wholesale over a currency mark, or a line applied silently
+ * that did not multiply out.
+ */
+if (proposal.currency) {
+  console.log('')
+  console.log('=== REVIEW (priced in ' + proposal.currency + ') ===')
+  const reviewed = reviewProposal(proposal, proposal.currency)
+  console.log(
+    '  ' +
+      reviewed.acceptable +
+      ' ready   ' +
+      reviewed.refused +
+      ' refused   ' +
+      reviewed.warned +
+      ' flagged'
+  )
+  for (const entry of reviewed.goods) {
+    if (!entry.verdict.accept) {
+      console.log(
+        '  REFUSED  ' + entry.verdict.reason.padEnd(20) + entry.line.description.slice(0, 50)
+      )
+    } else if (entry.warnings.length > 0) {
+      console.log(
+        '  FLAGGED  ' +
+          entry.warnings.join(String.fromCharCode(44)).padEnd(20) +
+          entry.line.description.slice(0, 32) +
+          '  ' +
+          entry.line.quantity.value +
+          ' x ' +
+          entry.line.unitPrice.value +
+          ' vs ' +
+          entry.line.lineTotal.value
+      )
+    }
+  }
+  for (const entry of reviewed.services) {
+    if (!entry.verdict.accept) {
+      console.log('  REFUSED  ' + entry.verdict.reason.padEnd(20) + entry.line.name.slice(0, 50))
+    }
+  }
+} else {
+  console.log('')
+  console.log('=== REVIEW ===')
+  console.log('  no currency on the document - every line would be refused')
+  for (const line of proposal.goods) {
+    if (reconciles(line) === false) {
+      console.log('  (would also be flagged: ' + line.description.slice(0, 50) + ')')
+    }
+  }
+}
 
 console.log('')
 console.log('=== RUN ===')
