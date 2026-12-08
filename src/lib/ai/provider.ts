@@ -115,11 +115,37 @@ export async function askAssistant({
   }
 }
 
+/**
+ * What the visitor reads when nothing in the knowledge base matched.
+ *
+ * This sentence used to exist only in the widget: the server returned an
+ * empty string and `glex-assistant.tsx` substituted its own localised text.
+ * The visitor saw a reply; the transcript recorded silence. Three
+ * conversations in production show somebody typing "hi" and GLEX apparently
+ * saying nothing back, which is not what happened.
+ *
+ * A transcript is the account of what was said in GLEX's name, so the words
+ * have to come from the same place that records them. The widget keeps its
+ * own copy as a last resort, and should now never need it.
+ */
+async function noAnswerReply(locale: AppLocale): Promise<string> {
+  try {
+    const { getTranslations } = await import('next-intl/server')
+    const t = await getTranslations({ locale, namespace: 'chatbot' })
+    return t('noAnswer')
+  } catch (error) {
+    // A missing translation must never cost the visitor their reply. English
+    // recorded is better than silence recorded.
+    console.error('[ai] Could not localise the no-answer reply:', error)
+    return "I couldn't find an answer to that. Would you like to contact the GLEX team?"
+  }
+}
+
 async function runFallback(message: string, locale: AppLocale): Promise<AssistantReply> {
   const result = await answerFromKnowledge(message, locale)
 
   return {
-    answer: result.found ? result.answer : '',
+    answer: result.found ? result.answer : await noAnswerReply(locale),
     usedFallback: true,
     suggestions: result.suggestions,
     sourceTitle: result.found ? (result.source?.title ?? null) : null,
