@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { ShipmentStatus } from '@prisma/client'
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { PROGRESS_SEQUENCE, progressFor } from '@/lib/tracking/types'
+import { isJourneyStatus, progressFor } from '@/lib/tracking/types'
 
 /**
  * Carrier webhook ingestion.
@@ -162,14 +162,13 @@ export async function ingestTrackingEvents(rawPayload: unknown): Promise<IngestR
        * the newest status is off-sequence the last real position is kept and
        * the status alone carries the news.
        */
-      const position = progressFor(newest.status)
-      const offSequence = !PROGRESS_SEQUENCE.includes(newest.status)
-
       await db.shipment.update({
         where: { id: shipment.id },
         data: {
           status: newest.status,
-          progressPercent: offSequence ? shipment.progressPercent : position,
+          progressPercent: isJourneyStatus(newest.status)
+            ? progressFor(newest.status)
+            : shipment.progressPercent,
           lastSyncedAt: new Date(),
         },
       })

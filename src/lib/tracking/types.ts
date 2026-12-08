@@ -96,3 +96,18 @@ export function progressFor(status: ShipmentStatus): number {
   if (index < 0) return 0
   return Math.round((index / (PROGRESS_SEQUENCE.length - 1)) * 100)
 }
+
+/**
+ * Whether this status is a step along the journey.
+ *
+ * DELAYED, EXCEPTION and CANCELLED are real states with no position in the
+ * sequence, so `progressFor` scores them 0 — and writing that zero empties the
+ * client's progress bar at the moment they are most worried. Anywhere a status
+ * decides a position, this decides whether it gets to.
+ *
+ * Note that BOOKING_CREATED legitimately scores 0 as the first step, so a
+ * zero score cannot stand in for this test.
+ */
+export function isJourneyStatus(status: ShipmentStatus): boolean {
+  return PROGRESS_SEQUENCE.includes(status)
+}

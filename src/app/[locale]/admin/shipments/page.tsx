@@ -8,6 +8,7 @@ import { Pagination } from '@/components/ui/pagination'
 import { Link } from '@/i18n/navigation'
 import { routing } from '@/i18n/routing'
 import { requirePermission } from '@/lib/auth-guards'
+import { can } from '@/lib/rbac'
 import { listShipmentsForAdmin } from '@/lib/admin'
 import { buildPageHref, pageCount, pageWindow } from '@/lib/pagination'
 import { formatDate } from '@/lib/utils'
@@ -25,11 +26,15 @@ export default async function AdminShipmentsPage({
   if (!hasLocale(routing.locales, locale)) notFound()
   setRequestLocale(locale)
 
-  await requirePermission('shipment:read:all')
+  const user = await requirePermission('shipment:read:all')
+  // Raising and maintaining a shipment is a different permission from
+  // reading the list, and most roles that can read it cannot write.
+  const canWrite = can(user.role, 'shipment:write')
 
   const tracking = await getTranslations('tracking')
   const admin = await getTranslations('admin')
   const common = await getTranslations('common')
+  const shipmentsT = await getTranslations('shipments')
 
   const rawParams = await searchParams
   const { page, skip, take } = pageWindow(rawParams.page)
@@ -38,17 +43,27 @@ export default async function AdminShipmentsPage({
 
   return (
     <div>
-      <h1 className="text-2xl font-bold sm:text-3xl">{admin('nav.shipments')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold sm:text-3xl">{admin('nav.shipments')}</h1>
+        {canWrite ? (
+          <Link
+            href="/admin/shipments/new"
+            className="bg-glex-green-900 hover:bg-glex-green-800 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors"
+          >
+            {shipmentsT('create')}
+          </Link>
+        ) : null}
+      </div>
       <ListRange page={page} take={take} count={shipments.length} total={total} />
 
       {shipments.length === 0 ? (
-        <p className="mt-10 text-glex-green-800/70">{common('noResults')}</p>
+        <p className="text-glex-green-800/70 mt-10">{common('noResults')}</p>
       ) : (
         <div className="mt-6 overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <caption className="sr-only">{admin('nav.shipments')}</caption>
             <thead>
-              <tr className="border-b border-border-subtle">
+              <tr className="border-border-subtle border-b">
                 <th scope="col" className="py-3 pe-4 text-start font-semibold">
                   {common('reference')}
                 </th>
@@ -71,22 +86,27 @@ export default async function AdminShipmentsPage({
             </thead>
             <tbody>
               {shipments.map((row) => (
-                <tr key={row.id} className="border-b border-border-subtle">
+                <tr key={row.id} className="border-border-subtle border-b">
                   <td className="py-3 pe-4">
+                    {/* To the desk's own view when this person may maintain
+                        it, otherwise to the public tracking page, which is
+                        all a read-only role could do with it anyway. */}
                     <Link
                       href={
-                        {
-                          pathname: '/tracking',
-                          query: { ref: row.reference },
-                        } as Parameters<typeof Link>[0]['href']
+                        (canWrite
+                          ? `/admin/shipments/${row.reference}`
+                          : {
+                              pathname: '/tracking',
+                              query: { ref: row.reference },
+                            }) as Parameters<typeof Link>[0]['href']
                       }
-                      className="font-mono font-medium text-glex-green-700 underline-offset-4 hover:underline"
+                      className="text-glex-green-700 font-mono font-medium underline-offset-4 hover:underline"
                       dir="ltr"
                     >
                       {row.reference}
                     </Link>
                     {row.isDemo ? (
-                      <span className="ms-2 rounded-full bg-glex-gold-100 px-2 py-0.5 text-xs font-semibold text-glex-gold-800">
+                      <span className="bg-glex-gold-100 text-glex-gold-800 ms-2 rounded-full px-2 py-0.5 text-xs font-semibold">
                         {common('demoBadge')}
                       </span>
                     ) : null}
