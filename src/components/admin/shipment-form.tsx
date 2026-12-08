@@ -65,6 +65,7 @@ export function ShipmentForm({
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm<ShipmentFormValues>({
     resolver: zodResolver(shipmentFormSchema),
@@ -89,6 +90,28 @@ export function ShipmentForm({
           notes: '',
         },
   })
+
+  /**
+   * Re-seed the inputs when the saved record moves.
+   *
+   * `defaultValues` is captured once on mount, so a refresh after saving
+   * never reached the inputs: the desk typed "cmau7781234", the server stored
+   * "CMAU7781234", and the screen kept showing the typed one. Harmless for
+   * case, but it meant the screen stopped being evidence of what was saved.
+   *
+   * `reset` rather than remounting the whole form on a key, because a
+   * remount would also throw away the "Saved" confirmation the desk has just
+   * earned — and clicking Save to be met with silence is its own bug.
+   *
+   * Serialised as the dependency: the prop is a fresh object on every render
+   * of the page, so comparing identity would reset the form mid-typing.
+   */
+  const seeded = shipment ? JSON.stringify(shipment) : null
+  React.useEffect(() => {
+    if (!seeded) return
+    const values = JSON.parse(seeded) as UpdateShipmentInput & { organizationId: string | null }
+    reset({ ...values, organizationId: values.organizationId ?? '', rfqReference: '' })
+  }, [seeded, reset])
 
   /**
    * The screen validated every field; the action decides which ones belong to
