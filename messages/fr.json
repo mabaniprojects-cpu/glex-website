@@ -620,6 +620,7 @@
     "chargeDestinationFor": "Champ auquel {charge} est affecté",
     "chargeReplaceWarning": "L’application remplace le contenu actuel de ces champs.",
     "refusedCurrency": "devise différente — cette offre est en {currency}",
+    "refusedNeedsRate": "Aucun taux {foreign} → {offer} enregistré. Renseignez-en un sous « Des coûts arrivent aussi en » dans le panneau de tarification ci-dessous et enregistrez le brouillon — ces montants seront alors convertis d’eux-mêmes.",
     "reviewConverted": "{count, plural, one {# montant converti en {currency}} other {# montants convertis en {currency}}}",
     "refusedCurrencyUnknown": "aucune devise indiquée",
     "refusedUnreadable": "montant illisible",

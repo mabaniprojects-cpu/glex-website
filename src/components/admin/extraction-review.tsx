@@ -16,6 +16,7 @@ import {
   type ChargeDestination,
   type ExchangeRate,
   type ExtractionProposal,
+  type LineVerdict,
   type ProposedServiceLine,
   type RefusalReason,
   type RequestLine,
@@ -235,6 +236,43 @@ export function ExtractionReview({
       return lineCurrency && lineCurrency !== currency
     }).length
 
+  /**
+   * The currencies this box is refusing for want of a rate.
+   *
+   * A line refused as a currency mismatch is not a bad line — it is a figure
+   * the screen read correctly, in a currency this offer has no rate for. The
+   * remedy is two fields in the pricing panel further down, and a refusal
+   * that only says "different currency" never points at them: the desk reads
+   * it as the document being unusable and types twelve figures by hand.
+   *
+   * Read from the saved draft, like everything else here. A rate typed into
+   * the panel and not yet saved is not a rate the server would convert at,
+   * so previewing against it would show figures that applying then refuses.
+   */
+  const blockedOnCurrency = (verdict: LineVerdict) =>
+    !verdict.accept && verdict.reason === 'currency_mismatch'
+
+  const unratedCurrencies = (() => {
+    const found = new Set<string>()
+
+    // Goods are denominated once for the whole document; only a charge states
+    // a currency of its own, which is how a dollar ocean freight and a riyal
+    // bill-of-lading fee arrive on one forwarder's page.
+    for (const row of goodsRows) {
+      if (blockedOnCurrency(row.entry.verdict) && proposal?.currency) {
+        found.add(proposal.currency)
+      }
+    }
+    for (const row of serviceRows) {
+      if (!blockedOnCurrency(row.entry.verdict)) continue
+      const lineCurrency = row.entry.line.currency ?? proposal?.currency
+      if (lineCurrency) found.add(lineCurrency)
+    }
+
+    found.delete(currency ?? '')
+    return [...found]
+  })()
+
   const warnedHere = goodsRows.filter(
     (row) => row.entry.verdict.accept && row.entry.warnings.length > 0
   ).length
@@ -425,6 +463,19 @@ export function ExtractionReview({
       {warnedHere > 0 ? (
         <p className="mt-1 text-xs font-medium text-amber-700">
           {t('reviewWarned', { count: warnedHere })}
+        </p>
+      ) : null}
+
+      {/* What to do about the refusals, where there is something to do. Placed
+          with the counts rather than on each row: the remedy is one action
+          for the whole document, and repeating it twelve times would read as
+          twelve problems. */}
+      {unratedCurrencies.length > 0 && currency ? (
+        <p className="mt-1 text-xs font-medium text-amber-700">
+          {t('refusedNeedsRate', {
+            foreign: unratedCurrencies.join(', '),
+            offer: currency,
+          })}
         </p>
       ) : null}
 

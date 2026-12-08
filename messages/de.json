@@ -620,6 +620,7 @@
     "chargeDestinationFor": "In welches Feld {charge} gehört",
     "chargeReplaceWarning": "Das Übernehmen ersetzt die aktuellen Werte dieser Felder.",
     "refusedCurrency": "andere Währung — dieses Angebot lautet auf {currency}",
+    "refusedNeedsRate": "Kein Kurs {foreign} → {offer} gespeichert. Tragen Sie einen unter „Kosten kommen außerdem in“ im Preisbereich unten ein und speichern Sie den Entwurf — dann werden diese Beträge von selbst umgerechnet.",
     "reviewConverted": "{count, plural, one {# Wert in {currency} umgerechnet} other {# Werte in {currency} umgerechnet}}",
     "refusedCurrencyUnknown": "keine Währung angegeben",
     "refusedUnreadable": "Wert nicht eindeutig lesbar",

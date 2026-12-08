@@ -620,6 +620,7 @@
     "chargeDestinationFor": "Which field {charge} goes into",
     "chargeReplaceWarning": "Applying replaces whatever these fields hold now.",
     "refusedCurrency": "different currency — this offer is in {currency}",
+    "refusedNeedsRate": "No {foreign} → {offer} rate is saved. Set one under “Costs also arrive in” in the pricing panel below and save the draft — these figures then convert on their own.",
     "reviewConverted": "{count, plural, one {# figure converted into {currency}} other {# figures converted into {currency}}}",
     "refusedCurrencyUnknown": "no currency stated",
     "refusedUnreadable": "could not read this figure",

@@ -620,6 +620,7 @@
     "chargeDestinationFor": "{charge} 归入哪个字段",
     "chargeReplaceWarning": "应用后将覆盖这些字段的现有内容。",
     "refusedCurrency": "币种不同 — 本报价以 {currency} 计价",
+    "refusedNeedsRate": "尚未保存 {foreign} → {offer} 的汇率。请在下方定价面板的“成本还会以此币种到达”中填写并保存草稿 — 这些金额随即自动换算。",
     "reviewConverted": "{count, plural, other {已将 # 项换算为 {currency}}}",
     "refusedCurrencyUnknown": "未注明币种",
     "refusedUnreadable": "无法确认该数值",

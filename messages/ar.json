@@ -620,6 +620,7 @@
     "chargeDestinationFor": "الحقل الذي يذهب إليه {charge}",
     "chargeReplaceWarning": "التطبيق يستبدل ما تحتويه هذه الحقول حالياً.",
     "refusedCurrency": "عملة مختلفة — هذا العرض بعملة {currency}",
+    "refusedNeedsRate": "لا يوجد سعر صرف محفوظ من {foreign} إلى {offer}. اضبطه في حقل «تصل التكاليف أيضاً بعملة» في لوحة التسعير أدناه ثم احفظ المسودة — عندها تُحوّل هذه المبالغ تلقائياً.",
     "reviewConverted": "{count, plural, one {تم تحويل رقم واحد إلى {currency}} two {تم تحويل رقمين إلى {currency}} few {تم تحويل # أرقام إلى {currency}} many {تم تحويل # رقماً إلى {currency}} other {تم تحويل # رقم إلى {currency}}}",
     "refusedCurrencyUnknown": "لم تُذكر العملة",
     "refusedUnreadable": "تعذّرت قراءة هذا الرقم",
