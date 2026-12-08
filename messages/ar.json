@@ -936,6 +936,12 @@
     "title": "بوابة الإدارة",
     "nav": {
       "overview": "نظرة عامة",
+      "groupTrade": "التجارة",
+      "groupCatalogue": "الكتالوج",
+      "groupUsers": "المستخدمون",
+      "groupInbox": "الوارد",
+      "groupContent": "المحتوى",
+      "groupConfiguration": "الإعدادات",
       "users": "المستخدمون",
       "organizations": "المنشآت",
       "clients": "العملاء",

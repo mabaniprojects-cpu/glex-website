@@ -30,6 +30,7 @@ import { signOut } from 'next-auth/react'
 import { useLocale, useTranslations } from 'next-intl'
 import * as React from 'react'
 import { Link, usePathname } from '@/i18n/navigation'
+import type { AdminIconName, AdminNavGroup } from '@/lib/admin-nav'
 import { cn } from '@/lib/utils'
 
 /**
@@ -60,23 +61,18 @@ const ICONS = {
   tickets: LifeBuoy,
   audit: ScrollText,
   finance: Receipt,
-} satisfies Record<string, LucideIcon>
-
-export type AdminIconName = keyof typeof ICONS
-
-export type AdminNavItem = {
-  href: string
-  label: string
-  icon: AdminIconName
-}
+  // Keyed by `AdminIconName` rather than by `string`, so a section added to
+  // `buildAdminNav` with no icon here fails the build rather than rendering a
+  // gap.
+} satisfies Record<AdminIconName, LucideIcon>
 
 /** Admin chrome: sidebar on desktop, focus-trapped drawer on small screens. */
 export function AdminShell({
-  items,
+  groups,
   title,
   children,
 }: {
-  items: AdminNavItem[]
+  groups: AdminNavGroup[]
   title: string
   children: React.ReactNode
 }) {
@@ -138,30 +134,55 @@ export function AdminShell({
   const isActive = (href: string) =>
     pathname === href || (href !== '/admin' && pathname.startsWith(href))
 
+  /**
+   * One list per section, each labelled by its own caption.
+   *
+   * Separate lists rather than one long list with headings inside it: a
+   * screen reader announces "list, 4 items" per section, which is the whole
+   * point of grouping. `aria-labelledby` ties each list to its caption so the
+   * section is named when focus enters it.
+   */
   const nav = (
-    <ul className="space-y-1">
-      {items.map((item) => {
-        const active = isActive(item.href)
-        const Icon = ICONS[item.icon]
+    <div className="space-y-5">
+      {groups.map((group, index) => {
+        const captionId = `admin-nav-group-${index}`
         return (
-          <li key={item.href}>
-            <Link
-              href={item.href as Parameters<typeof Link>[0]['href']}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                active
-                  ? 'bg-glex-green-900 text-white'
-                  : 'text-glex-green-800 hover:bg-glex-green-50'
-              )}
-            >
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
-              {item.label}
-            </Link>
-          </li>
+          <div key={group.label ?? captionId}>
+            {group.label ? (
+              <p
+                id={captionId}
+                className="text-glex-green-800/60 px-3 pb-1.5 text-xs font-semibold tracking-wide uppercase"
+              >
+                {group.label}
+              </p>
+            ) : null}
+            <ul className="space-y-1" aria-labelledby={group.label ? captionId : undefined}>
+              {group.items.map((item) => {
+                const active = isActive(item.href)
+                const Icon = ICONS[item.icon]
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href as Parameters<typeof Link>[0]['href']}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                        active
+                          ? 'bg-glex-green-900 text-white'
+                          : 'text-glex-green-800 hover:bg-glex-green-50'
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {item.label}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
         )
       })}
-    </ul>
+    </div>
   )
 
   /**

@@ -936,6 +936,12 @@
     "title": "管理后台",
     "nav": {
       "overview": "总览",
+      "groupTrade": "贸易",
+      "groupCatalogue": "产品目录",
+      "groupUsers": "用户",
+      "groupInbox": "收件箱",
+      "groupContent": "内容",
+      "groupConfiguration": "配置",
       "users": "用户",
       "organizations": "企业",
       "clients": "客户",

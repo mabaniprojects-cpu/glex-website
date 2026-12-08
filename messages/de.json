@@ -936,6 +936,12 @@
     "title": "Administrationsbereich",
     "nav": {
       "overview": "Überblick",
+      "groupTrade": "Handel",
+      "groupCatalogue": "Katalog",
+      "groupUsers": "Benutzer",
+      "groupInbox": "Posteingang",
+      "groupContent": "Inhalte",
+      "groupConfiguration": "Konfiguration",
       "users": "Benutzer",
       "organizations": "Organisationen",
       "clients": "Kunden",

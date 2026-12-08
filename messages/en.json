@@ -936,6 +936,12 @@
     "title": "Admin Portal",
     "nav": {
       "overview": "Overview",
+      "groupTrade": "Trade",
+      "groupCatalogue": "Catalogue",
+      "groupUsers": "Users",
+      "groupInbox": "Inbox",
+      "groupContent": "Content",
+      "groupConfiguration": "Configuration",
       "users": "Users",
       "organizations": "Organizations",
       "clients": "Clients",

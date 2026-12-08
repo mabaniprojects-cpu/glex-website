@@ -936,6 +936,12 @@
     "title": "Portail d'administration",
     "nav": {
       "overview": "Vue d'ensemble",
+      "groupTrade": "Commerce",
+      "groupCatalogue": "Catalogue",
+      "groupUsers": "Utilisateurs",
+      "groupInbox": "Boîte de réception",
+      "groupContent": "Contenu",
+      "groupConfiguration": "Configuration",
       "users": "Utilisateurs",
       "organizations": "Organisations",
       "clients": "Clients",
