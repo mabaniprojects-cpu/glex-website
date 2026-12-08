@@ -63,6 +63,10 @@ const MATERIALS: [RegExp, string][] = [
   [/\bPPGI\b|\bprepainted\b/i, 'PPG'],
   [/\bHDPE\b/i, 'HDP'],
   [/\bPPR\b/i, 'PPR'],
+  // CPVC before PVC: \bu?PVC\b does not match CPVC (no boundary inside the
+  // word), so without this "CPVC Pipes" takes the bare PIP and reads as
+  // though it were the plain one.
+  [/\bCPVC\b/i, 'CPV'],
   [/\bu?PVC\b/i, 'PVC'],
   [/\bGI\b|\bgalvani[sz]ed\b/i, 'GI'],
   [/\bductile iron\b/i, 'DI'],
@@ -123,9 +127,21 @@ for (const product of products) {
   const code = nextCode({ type, size: product.name, material }, issued)
   issued.add(code)
 
-  // A product sharing a stem with no material we recognise still gets a
-  // unique code, but an opaque one. Worth naming, so it is listed.
-  if (shared && !material) untagged.push({ name: product.name, code })
+  // Two ways a code comes out saying nothing, and each misses the other.
+  //
+  // A positional letter: the code is not the one its own type and material
+  // describe, so it ends in the order the script happened to read it in.
+  // This catches a material that was recognised but did not tell two
+  // products apart — CBL999-PVCG, where every candidate was copper PVC.
+  //
+  // The bare stem: a product sharing a type with no material we recognise
+  // gets no letter at all if it reaches the stem first, so it reads as the
+  // plain one — "Ordinary Portland Cement" taking CEM while OPC, SRC and
+  // white cement each get a tag.
+  const base = material ? `${stem}-${material}` : stem
+  if (code !== base || (shared && !material)) {
+    untagged.push({ name: product.name, code })
+  }
 
   planned.push({ id: product.id, name: product.name, code, type })
 }
@@ -137,10 +153,11 @@ for (const entry of planned.filter((e) => e.type !== 'GEN')) {
 }
 
 if (untagged.length > 0) {
-  console.log(`\n  ${untagged.length} product(s) sharing a type with no material we recognise:`)
+  console.log(`\n  ${untagged.length} product(s) whose code does not say what they are:`)
   for (const entry of untagged) console.log(`  ${entry.code.padEnd(16)} ${entry.name}`)
-  console.log('\n  These got a variant letter, which says nothing to whoever reads it.')
-  console.log('  Add a pattern to MATERIALS in this script before assigning.')
+  console.log('\n  Each shares a type with another product and is told apart only by')
+  console.log('  the order this script read it in — nothing a buyer can read. Add a')
+  console.log('  pattern to MATERIALS, or rename the product, before assigning.')
 }
 
 if (unplaced.length > 0) {
