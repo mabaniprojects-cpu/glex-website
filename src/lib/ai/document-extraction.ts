@@ -267,6 +267,77 @@ export function normaliseCurrency(input: string | null | undefined): string | nu
   return /^[A-Z]{3}$/.test(value) ? value : null
 }
 
+/**
+ * The rate an offer converts a foreign cost at, as the desk typed it.
+ *
+ * `from` is the currency the money arrives in; `rate` is how many units of
+ * the OFFER's currency one unit of it buys. A SAR offer paying a dollar
+ * freight bill carries { from: 'USD', rate: '3.75' }.
+ */
+export type ExchangeRate = { from: string; rate: string }
+
+/**
+ * A cost in the offer's own currency.
+ *
+ * Returns null when the money cannot be moved: no rate, a rate for a
+ * different currency, or a rate that is not a positive number. Null is a
+ * refusal, not a zero - the caller shows the original and asks a person.
+ *
+ * Rounded to two places, half away from zero, like every other sum here. A
+ * unit price carries four decimals and a converted one is rounded to two
+ * only where it becomes a charge; `convertUnitPrice` keeps the four.
+ */
+export function convertToOffer(
+  amount: string,
+  currency: string,
+  offerCurrency: string,
+  exchange: ExchangeRate | null
+): string | null {
+  if (currency === offerCurrency) return sumToTwoDecimals([amount])
+  if (!exchange || exchange.from !== currency) return null
+
+  const value = scaled(amount)
+  const rate = scaled(exchange.rate)
+  if (value === null || rate === null || rate <= ZERO) return null
+
+  // Both scaled by 1e8, so the product carries 1e16 and one divide returns it
+  // to the working scale before rounding.
+  return roundScaledToTwo((value * rate) / UNIT)
+}
+
+/**
+ * The same conversion for a unit price, which keeps four decimal places.
+ *
+ * A goods line's price is multiplied by a quantity, so rounding it to two on
+ * the way in moves the line total by the quantity: 2,205 metres at a price
+ * rounded by half a halala is eleven riyals of error.
+ */
+export function convertUnitPrice(
+  amount: string,
+  currency: string,
+  offerCurrency: string,
+  exchange: ExchangeRate | null
+): string | null {
+  if (currency === offerCurrency) return amount
+  if (!exchange || exchange.from !== currency) return null
+
+  const value = scaled(amount)
+  const rate = scaled(exchange.rate)
+  if (value === null || rate === null || rate <= ZERO) return null
+
+  const product = (value * rate) / UNIT
+  const divisor = BigInt(10000)
+  let whole = product / divisor
+  const remainder = product % divisor
+  const magnitude = remainder < ZERO ? -remainder : remainder
+  if (magnitude * BigInt(2) >= divisor) whole += product < ZERO ? BigInt(-1) : BigInt(1)
+
+  const negative = whole < ZERO
+  const digits = (negative ? -whole : whole).toString().padStart(5, '0')
+  const body = digits.slice(0, -4) + '.' + digits.slice(-4)
+  return negative ? '-' + body : body
+}
+
 /** Whether a parsed figure is zero, however it was printed. */
 export function isZeroAmount(value: string): boolean {
   return /^-?0*(\.0*)?$/.test(value)
@@ -458,7 +529,18 @@ export function sumToTwoDecimals(values: string[]): string {
     if (amount === null) throw new Error('sumToTwoDecimals: not a decimal: ' + value)
     total += amount
   }
+  return roundScaledToTwo(total)
+}
 
+/**
+ * A figure at the working scale, as a two-decimal string, half away from zero.
+ *
+ * Shared by the summing and the converting so the two cannot round
+ * differently: a charge added to a total and the same charge converted into
+ * the offer's currency have to agree to the halala, or the desk is reading
+ * one number and applying another.
+ */
+function roundScaledToTwo(total: bigint): string {
   const divisor = BigInt(1000000)
   let whole = total / divisor
   const remainder = total % divisor
@@ -618,15 +700,25 @@ export function effectiveCurrency(
 /**
  * Whether a freight charge may be applied to the draft.
  *
- * Refuses rather than converts. Converting would need a rate, and the only
- * rate on the document is one the forwarder marked "for indication only" -
- * K+N's implies 3.6917 SAR/USD against a currency pegged at 3.75. Guessing at
- * someone else's exchange rate is not something this should do quietly.
+ * Converts where the desk has given a rate, and refuses where it has not.
+ *
+ * This used to refuse every mismatch outright, on the reasoning that the only
+ * rate on a forwarder's sheet is one they marked "for indication only" -
+ * K+N's implies 3.6917 SAR/USD against a currency pegged at 3.75. That
+ * reasoning still holds for the DOCUMENT's rate, and nothing here reads one.
+ * What it got wrong was assuming a mismatch is rare: GLEX buys materials in
+ * riyals and freight in dollars on every job, so the guard stood across the
+ * normal path rather than beside it.
+ *
+ * So the rate comes from the desk, per offer, and a charge in the currency it
+ * names is converted. A charge in some third currency is still refused,
+ * because there is nothing to convert it with.
  */
 export function serviceLineVerdict(
   line: ProposedServiceLine,
   documentCurrency: string | null,
-  offerCurrency: string
+  offerCurrency: string,
+  exchange: ExchangeRate | null = null
 ): LineVerdict {
   if (line.name.trim() === '') return refuse('no_description')
   if (line.amount.reason === 'empty') return refuse('no_amount')
@@ -638,7 +730,11 @@ export function serviceLineVerdict(
 
   const currency = effectiveCurrency(line.currency, documentCurrency)
   if (currency === null) return refuse('currency_unknown')
-  if (currency !== offerCurrency) return refuse('currency_mismatch')
+  if (currency !== offerCurrency) {
+    if (convertToOffer(line.amount.value, currency, offerCurrency, exchange) === null) {
+      return refuse('currency_mismatch')
+    }
+  }
 
   return ACCEPT
 }
@@ -652,7 +748,8 @@ export function serviceLineVerdict(
 export function goodsLineVerdict(
   line: ProposedGoodsLine,
   documentCurrency: string | null,
-  offerCurrency: string
+  offerCurrency: string,
+  exchange: ExchangeRate | null = null
 ): LineVerdict {
   if (line.description.trim() === '') return refuse('no_description')
   if (line.unitPrice.reason === 'empty') return refuse('no_amount')
@@ -670,7 +767,16 @@ export function goodsLineVerdict(
   if (isZeroAmount(line.unitPrice.value)) return refuse('zero_amount')
 
   if (documentCurrency === null) return refuse('currency_unknown')
-  if (documentCurrency !== offerCurrency) return refuse('currency_mismatch')
+  if (documentCurrency !== offerCurrency) {
+    // Converted at four decimal places, not two: this figure is multiplied by
+    // a quantity, and rounding it on the way in moves the line total by that
+    // quantity.
+    if (
+      convertUnitPrice(line.unitPrice.value, documentCurrency, offerCurrency, exchange) === null
+    ) {
+      return refuse('currency_mismatch')
+    }
+  }
 
   return ACCEPT
 }
@@ -694,10 +800,11 @@ export type ReviewedProposal = {
  */
 export function reviewProposal(
   proposal: ExtractionProposal,
-  offerCurrency: string
+  offerCurrency: string,
+  exchange: ExchangeRate | null = null
 ): ReviewedProposal {
   const goods = proposal.goods.map((line) => {
-    const verdict = goodsLineVerdict(line, proposal.currency, offerCurrency)
+    const verdict = goodsLineVerdict(line, proposal.currency, offerCurrency, exchange)
     const warnings: LineWarning[] = []
     // Only on an accepted line: a refused one already carries a reason, and
     // two complaints about the same row say less than one.
@@ -706,7 +813,7 @@ export function reviewProposal(
   })
   const services = proposal.services.map((line) => ({
     line,
-    verdict: serviceLineVerdict(line, proposal.currency, offerCurrency),
+    verdict: serviceLineVerdict(line, proposal.currency, offerCurrency, exchange),
   }))
 
   const reasons: Partial<Record<RefusalReason, number>> = {}

@@ -3,6 +3,7 @@
 import { Incoterm, QuotationScope, RfqStatus, ServiceGroup } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { isZeroAmount, parseAmount } from '@/lib/ai/document-extraction'
 import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import { db } from '@/lib/db'
@@ -58,6 +59,17 @@ const serviceSchema = z.object({
 const pricingSchema = z.object({
   reference: z.string().trim().min(3).max(40),
   currency: z.string().trim().length(3),
+  /**
+   * The one foreign currency this offer converts from, and the rate.
+   *
+   * A job buys materials in riyals and the freight that moves them in
+   * dollars, so one side of nearly every offer arrives in the wrong money.
+   * The rate is typed by the desk rather than fetched: GLEX converts at
+   * whatever its bank gives it, and a rate this system invented would
+   * understate every cost it touched.
+   */
+  exchangeRateFrom: z.string().trim().length(3).optional().or(z.literal('')),
+  exchangeRate: z.string().trim().max(24).optional().or(z.literal('')),
   // The language the PDF will be written in. Validated against the site’s
   // own locale list, so a hand-posted value cannot ask for a font we do not
   // ship.
@@ -99,6 +111,28 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
   if (!parsed.success) return { ok: false, error: 'validation' }
 
   const data = parsed.data
+
+  /**
+   * The rate, kept whole or discarded whole.
+   *
+   * A currency with no rate beside it, or a rate with no currency, would sit
+   * in the record meaning nothing and quietly fail to convert anything. The
+   * pair is only stored when both halves are present and the rate is a
+   * positive number; anything else clears both, and the desk sees the
+   * mismatch refused again rather than converted at a figure nobody set.
+   *
+   * A rate pointing at the offer's own currency is also cleared: converting
+   * SAR into SAR at 3.75 is not a rate, it is an error waiting to be applied.
+   */
+  const rateValue = parseAmount(data.exchangeRate ?? '')
+  const rateFrom = (data.exchangeRateFrom ?? '').toUpperCase()
+  const usable =
+    rateFrom !== '' &&
+    rateFrom !== data.currency.toUpperCase() &&
+    rateValue.value !== null &&
+    !isZeroAmount(rateValue.value) &&
+    !rateValue.value.startsWith('-')
+  const fx = usable ? { from: rateFrom, rate: rateValue.value } : { from: null, rate: null }
 
   const rfq = await db.rFQ.findFirst({
     where: { reference: data.reference, deletedAt: null },
@@ -143,6 +177,8 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
         create: {
           rfqId: rfq.id,
           currency: data.currency.toUpperCase(),
+          exchangeRateFrom: fx.from,
+          exchangeRate: fx.rate,
           documentLanguage: data.documentLanguage,
           freightAmount: data.freightAmount,
           insuranceAmount: data.insuranceAmount,
@@ -163,6 +199,8 @@ export async function saveRfqPricing(input: unknown): Promise<PricingActionResul
         },
         update: {
           currency: data.currency.toUpperCase(),
+          exchangeRateFrom: fx.from,
+          exchangeRate: fx.rate,
           documentLanguage: data.documentLanguage,
           freightAmount: data.freightAmount,
           insuranceAmount: data.insuranceAmount,

@@ -8,6 +8,7 @@ import { Field, FieldDescription, FieldInput, FieldLabel, FieldSelect } from '@/
 import { useRouter } from '@/i18n/navigation'
 import { localeLabels, locales } from '@/i18n/routing'
 import { lookupLastCosts } from '@/lib/actions/item-lookup-actions'
+import { convertToOffer } from '@/lib/ai/document-extraction'
 import { saveRfqPricing } from '@/lib/actions/pricing-actions'
 import { removeRfqLine } from '@/lib/actions/rfq-line-actions'
 import type { LastCost } from '@/lib/item-lookup'
@@ -54,6 +55,9 @@ export type PricingItem = {
 
 export type PricingDraft = {
   currency: string
+  /** The one foreign currency this offer converts from, and the rate. */
+  exchangeRateFrom: string | null
+  exchangeRate: number | null
   freightAmount: number | null
   insuranceAmount: number | null
   otherCharges: number | null
@@ -216,6 +220,30 @@ function PricingForm({
   )
 
   const [currency, setCurrency] = React.useState(draft?.currency ?? 'USD')
+  const [exchangeRateFrom, setExchangeRateFrom] = React.useState(draft?.exchangeRateFrom ?? '')
+  const [exchangeRate, setExchangeRate] = React.useState(
+    draft?.exchangeRate === null || draft?.exchangeRate === undefined
+      ? ''
+      : String(draft.exchangeRate)
+  )
+
+  /**
+   * A worked example under the rate box.
+   *
+   * The direction of a rate is the thing people get wrong, and the error is
+   * silent: 3.75 typed the wrong way round turns a 25,025 dollar freight
+   * bill into 6,673 riyals instead of 93,844, and nothing on the screen looks
+   * odd. One unit converted in front of them makes the direction obvious
+   * before anything is applied.
+   */
+  const exchangeRateExample = React.useMemo(() => {
+    if (!exchangeRateFrom) return null
+    const converted = convertToOffer('1', exchangeRateFrom, currency, {
+      from: exchangeRateFrom,
+      rate: exchangeRate,
+    })
+    return converted === null ? null : `1 ${exchangeRateFrom} = ${converted} ${currency}`
+  }, [exchangeRateFrom, exchangeRate, currency])
   const [documentLanguage, setDocumentLanguage] = React.useState(draft?.documentLanguage ?? 'en')
   const [freight, setFreight] = React.useState(initialAmount(draft?.freightAmount ?? null))
   const [insurance, setInsurance] = React.useState(initialAmount(draft?.insuranceAmount ?? null))
@@ -325,6 +353,8 @@ function PricingForm({
       const result = await saveRfqPricing({
         reference,
         currency,
+        exchangeRateFrom,
+        exchangeRate,
         documentLanguage,
         lines: items.map((item) => ({
           itemId: item.id,
@@ -671,6 +701,45 @@ function PricingForm({
             ))}
           </FieldSelect>
         </Field>
+
+        {/* The rate this offer converts a foreign cost at.
+            Materials arrive in riyals and the freight that moves them in
+            dollars, so one side of nearly every offer is in the wrong money.
+            The rate is typed here rather than fetched: GLEX converts at
+            whatever its bank gives it, and a rate the system invented would
+            understate every cost it touched. */}
+        <Field>
+          <FieldLabel>{t('exchangeRateFrom')}</FieldLabel>
+          <FieldSelect
+            value={exchangeRateFrom}
+            onChange={(event) => setExchangeRateFrom(event.target.value)}
+          >
+            <option value="">{t('exchangeRateNone')}</option>
+            {CURRENCIES.filter((code) => code !== currency).map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </FieldSelect>
+        </Field>
+
+        {exchangeRateFrom ? (
+          <Field>
+            <FieldLabel>
+              {t('exchangeRate', { offer: currency, foreign: exchangeRateFrom })}
+            </FieldLabel>
+            <FieldInput
+              value={exchangeRate}
+              onChange={(event) => setExchangeRate(event.target.value)}
+              inputMode="decimal"
+              dir="ltr"
+            />
+            <FieldDescription>
+              {exchangeRateExample ??
+                t('exchangeRateHint', { offer: currency, foreign: exchangeRateFrom })}
+            </FieldDescription>
+          </Field>
+        ) : null}
 
         <Field>
           <FieldLabel>{t('documentLanguage')}</FieldLabel>

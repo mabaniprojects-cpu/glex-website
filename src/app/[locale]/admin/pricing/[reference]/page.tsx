@@ -145,6 +145,14 @@ export default async function AdminPricingWorkspacePage({
               (attachment) => attachmentKind(attachment.label) === kind
             )}
             offerCurrency={rfq.pricing?.currency ?? null}
+            exchange={
+              rfq.pricing?.exchangeRateFrom && rfq.pricing.exchangeRate
+                ? {
+                    from: rfq.pricing.exchangeRateFrom,
+                    rate: String(rfq.pricing.exchangeRate),
+                  }
+                : null
+            }
             canExtract={isAiConfigured()}
             requestLines={rfq.items.map((item) => ({
               id: item.id,
@@ -175,6 +183,9 @@ export default async function AdminPricingWorkspacePage({
           rfq.pricing
             ? {
                 currency: rfq.pricing.currency,
+                exchangeRateFrom: rfq.pricing.exchangeRateFrom,
+                exchangeRate:
+                  rfq.pricing.exchangeRate === null ? null : Number(rfq.pricing.exchangeRate),
                 documentLanguage: rfq.pricing.documentLanguage,
                 freightAmount:
                   rfq.pricing.freightAmount === null ? null : Number(rfq.pricing.freightAmount),

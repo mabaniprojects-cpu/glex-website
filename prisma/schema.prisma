@@ -1438,6 +1438,23 @@ model RfqPricing {
   /// document goes to the client, not to the person typing it.
   documentLanguage String         @default("en")
 
+  /// The one foreign currency this offer converts from, e.g. "USD" on a SAR
+  /// offer. Null until a document arrives in something other than `currency`.
+  ///
+  /// One per draft, not one per line: a job buys materials in riyals and
+  /// freight in dollars, and quoting it needs a single rate the arithmetic
+  /// can be checked against. A third currency is refused rather than guessed.
+  exchangeRateFrom String?
+  /// How many units of `currency` one unit of `exchangeRateFrom` buys —
+  /// 3.75 on a SAR offer converting USD.
+  ///
+  /// Typed by the desk, never fetched. GLEX does not convert at the
+  /// mid-market rate; it converts at whatever its bank gives it, and a rate
+  /// this system invented would understate every cost it touched. Six
+  /// decimals because the inverse direction needs them: a USD offer
+  /// converting SAR takes 0.266667.
+  exchangeRate     Decimal? @db.Decimal(12, 6)
+
   updatedById String? @db.Uuid
 
   rfq       RFQ              @relation(fields: [rfqId], references: [id], onDelete: Cascade)

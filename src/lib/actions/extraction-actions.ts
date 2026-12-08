@@ -7,6 +7,8 @@ import { recordAudit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth-guards'
 import {
   CHARGE_DESTINATIONS,
+  convertToOffer,
+  convertUnitPrice,
   EXTRACTION_PROMPT,
   filedAsNote,
   parseAmount,
@@ -15,6 +17,7 @@ import {
   sumToTwoDecimals,
   toProposal,
   type ChargeDestination,
+  type ExchangeRate,
   type ExtractionProposal,
 } from '@/lib/ai/document-extraction'
 import { db } from '@/lib/db'
@@ -264,19 +267,37 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
   const { reference, currency, goods, services, newItems } = parsed.data
   const offerCurrency = currency.toUpperCase()
 
-  // Re-run the refusal. The screen already did; this is the one that counts.
-  for (const line of [...goods, ...newItems, ...services]) {
-    if (line.currency.toUpperCase() !== offerCurrency) {
-      return { ok: false, error: 'currency_mismatch' }
-    }
-  }
+  /**
+   * The rate comes from the draft, never from the payload.
+   *
+   * The screen shows the conversion before the desk applies it, but a server
+   * action is reachable directly, so a posted rate would let anyone decide
+   * what a dollar is worth on an offer a client is held to. This reads the
+   * rate the desk saved and converts with that, or refuses.
+   */
+  const draft = await db.rfqPricing.findFirst({
+    where: { rfq: { reference, deletedAt: null } },
+    select: { exchangeRateFrom: true, exchangeRate: true },
+  })
+  const exchange: ExchangeRate | null =
+    draft?.exchangeRateFrom && draft.exchangeRate
+      ? { from: draft.exchangeRateFrom, rate: String(draft.exchangeRate) }
+      : null
 
-  // Re-parse every figure rather than trusting the string that arrived.
+  // Re-parse every figure rather than trusting the string that arrived, and
+  // convert anything that did not arrive in the offer's currency.
   const pricedGoods: { itemId: string; unitPrice: string }[] = []
   for (const line of goods) {
     const amount = parseAmount(line.unitPrice)
     if (amount.value === null) return { ok: false, error: 'unreadable_amount' }
-    pricedGoods.push({ itemId: line.itemId, unitPrice: amount.value })
+    const converted = convertUnitPrice(
+      amount.value,
+      line.currency.toUpperCase(),
+      offerCurrency,
+      exchange
+    )
+    if (converted === null) return { ok: false, error: 'currency_mismatch' }
+    pricedGoods.push({ itemId: line.itemId, unitPrice: converted })
   }
 
   /**
@@ -299,13 +320,20 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
   for (const line of newItems) {
     const price = parseAmount(line.unitPrice)
     if (price.value === null) return { ok: false, error: 'unreadable_amount' }
+    const converted = convertUnitPrice(
+      price.value,
+      line.currency.toUpperCase(),
+      offerCurrency,
+      exchange
+    )
+    if (converted === null) return { ok: false, error: 'currency_mismatch' }
     const quantity = parseAmount(line.quantity)
     createdLines.push({
       name: line.name,
       quantity: quantity.value ?? '1',
       unit: line.unit,
       itemCode: line.itemCode?.trim() || null,
-      unitPrice: price.value,
+      unitPrice: converted,
     })
   }
 
@@ -319,11 +347,18 @@ export async function applyExtraction(input: unknown): Promise<ApplyResult> {
   for (const line of services) {
     const amount = parseAmount(line.amount)
     if (amount.value === null) return { ok: false, error: 'unreadable_amount' }
+    const converted = convertToOffer(
+      amount.value,
+      line.currency.toUpperCase(),
+      offerCurrency,
+      exchange
+    )
+    if (converted === null) return { ok: false, error: 'currency_mismatch' }
     newServices.push({
       group: line.group as ServiceGroup,
       name: line.name,
       rateBasis: line.rateBasis,
-      amount: amount.value,
+      amount: converted,
       destination: line.destination,
     })
   }

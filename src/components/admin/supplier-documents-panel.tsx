@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { FileUpload, type UploadedFile } from '@/components/ui/file-upload'
 import { ExtractionReview } from '@/components/admin/extraction-review'
 import { useRouter } from '@/i18n/navigation'
-import type { RequestLine } from '@/lib/ai/document-extraction'
+import type { ExchangeRate, RequestLine } from '@/lib/ai/document-extraction'
 import { attachRfqDocument, removeRfqDocument } from '@/lib/actions/rfq-document-actions'
 import { kindApplies, type AttachmentKind } from '@/lib/rfq-attachment-kinds'
 import { RFQ_DOCUMENTS_PURPOSE } from '@/lib/storage/purposes'
@@ -47,6 +47,7 @@ export function SupplierDocumentsPanel({
   documents,
   locale,
   offerCurrency,
+  exchange,
   requestLines,
   canExtract,
 }: {
@@ -70,6 +71,8 @@ export function SupplierDocumentsPanel({
    * may decide it.
    */
   offerCurrency: string | null
+  /** Passed through to the review, which shows the conversion. */
+  exchange: ExchangeRate | null
   /** The client's own lines, which extracted prices are matched onto. */
   requestLines: RequestLine[]
   /**
@@ -221,6 +224,7 @@ export function SupplierDocumentsPanel({
                     kind={kind}
                     deliveryOnly={deliveryOnly}
                     offerCurrency={offerCurrency}
+                    exchange={exchange}
                     requestLines={requestLines}
                   />
                 </div>

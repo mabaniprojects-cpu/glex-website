@@ -12,7 +12,9 @@ import {
   sumToTwoDecimals,
   unitFromDocument,
   type OfferUnit,
+  convertToOffer,
   type ChargeDestination,
+  type ExchangeRate,
   type ExtractionProposal,
   type ProposedServiceLine,
   type RefusalReason,
@@ -46,6 +48,7 @@ export function ExtractionReview({
   kind,
   deliveryOnly,
   offerCurrency,
+  exchange,
   requestLines,
 }: {
   reference: string
@@ -56,6 +59,8 @@ export function ExtractionReview({
   deliveryOnly: boolean
   /** Null when the draft has no saved currency; see `currency` below. */
   offerCurrency: string | null
+  /** The rate the draft converts a foreign cost at, or null if none is set. */
+  exchange: ExchangeRate | null
   requestLines: RequestLine[]
 }) {
   const t = useTranslations('pricing')
@@ -91,8 +96,8 @@ export function ExtractionReview({
   const currencyFromDocument = offerCurrency === null && currency !== null
 
   const reviewed = React.useMemo(
-    () => (proposal && currency ? reviewProposal(proposal, currency) : null),
-    [proposal, currency]
+    () => (proposal && currency ? reviewProposal(proposal, currency, exchange) : null),
+    [proposal, currency, exchange]
   )
   const matches = React.useMemo(
     () => (proposal ? matchGoodsToRequest(proposal.goods, requestLines) : []),
@@ -119,6 +124,25 @@ export function ExtractionReview({
   /** The unit as the rest of the admin writes it, for the "add" label. */
   function unitLabel(unit: OfferUnit): string {
     return units(unit)
+  }
+
+  /**
+   * What a foreign figure becomes, shown beside what the document printed.
+   *
+   * Never instead of it. The desk is checking this screen against a supplier's
+   * PDF, so the figure they are matching has to stay on the row; the
+   * conversion is what will actually be written, and both being visible is
+   * the only way a rate typed the wrong way round is caught before it lands.
+   */
+  function converted(amount: string | null, lineCurrency: string | null) {
+    if (amount === null || !lineCurrency || !currency || lineCurrency === currency) return null
+    const value = convertToOffer(amount, lineCurrency, currency, exchange)
+    if (value === null) return null
+    return (
+      <span className="text-glex-green-800 ms-1.5 font-semibold">
+        → {currency} {value}
+      </span>
+    )
   }
 
   function destinationLabel(destination: ChargeDestination): string {
@@ -192,6 +216,25 @@ export function ExtractionReview({
     goodsRows.filter((row) => !row.entry.verdict.accept).length +
     serviceRows.filter((row) => !row.entry.verdict.accept).length
 
+  /**
+   * Applicable lines whose money had to be moved into the offer's currency.
+   *
+   * A goods quotation is denominated once for the whole document, so either
+   * all of its lines convert or none do. A forwarder's sheet is not: a charge
+   * states its own currency where it differs, which is how a dollar ocean
+   * freight and a riyal bill-of-lading fee arrive on one page.
+   */
+  const goodsConverted =
+    proposal?.currency && proposal.currency !== currency
+      ? applicableGoods.length + addableGoods.length
+      : 0
+  const convertedCount =
+    goodsConverted +
+    applicableServices.filter((row) => {
+      const lineCurrency = row.entry.line.currency ?? proposal?.currency
+      return lineCurrency && lineCurrency !== currency
+    }).length
+
   const warnedHere = goodsRows.filter(
     (row) => row.entry.verdict.accept && row.entry.warnings.length > 0
   ).length
@@ -262,7 +305,7 @@ export function ExtractionReview({
      * than in an effect, so the list renders settled on first paint.
      */
     const seedCurrency = offerCurrency ?? result.proposal.currency
-    const seedReview = seedCurrency ? reviewProposal(result.proposal, seedCurrency) : null
+    const seedReview = seedCurrency ? reviewProposal(result.proposal, seedCurrency, exchange) : null
     const unchecked = new Set<string>()
     seedReview?.goods.forEach((entry, index) => {
       if (entry.verdict.accept && entry.warnings.length > 0) unchecked.add('g' + index)
@@ -385,6 +428,15 @@ export function ExtractionReview({
         </p>
       ) : null}
 
+      {/* That a rate is in play at all, counted. A converted figure is shown
+          on its own row, but the desk should know before scanning them that
+          this offer is converting anything. */}
+      {convertedCount > 0 && currency ? (
+        <p className="text-glex-green-800 mt-1 text-xs font-medium">
+          {t('reviewConverted', { count: convertedCount, currency })}
+        </p>
+      ) : null}
+
       {otherHalf > 0 ? (
         <p className="text-foreground-muted mt-1 text-xs">
           {shipping
@@ -428,6 +480,7 @@ export function ExtractionReview({
                 <span className="min-w-0 flex-1 truncate">{entry.line.description}</span>
                 <span className="shrink-0 font-medium tabular-nums">
                   {entry.line.unitPrice.value ?? entry.line.unitPrice.raw}
+                  {converted(entry.line.unitPrice.value, proposal.currency)}
                 </span>
                 <span className="w-full text-[0.6875rem] sm:w-auto sm:shrink-0">
                   {!entry.verdict.accept ? (
@@ -486,6 +539,7 @@ export function ExtractionReview({
                 <span className="shrink-0 font-medium tabular-nums">
                   {entry.line.currency ? entry.line.currency + ' ' : ''}
                   {entry.line.amount.value ?? entry.line.amount.raw}
+                  {converted(entry.line.amount.value, entry.line.currency ?? proposal.currency)}
                 </span>
 
                 {/* Where this charge is headed. Only a full offer adds charges

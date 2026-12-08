@@ -18,6 +18,8 @@ import {
   sumToTwoDecimals,
   unitFromDocument,
   OFFER_UNITS,
+  convertToOffer,
+  convertUnitPrice,
 } from '@/lib/ai/document-extraction'
 
 /**
@@ -991,5 +993,120 @@ describe('OFFER_UNITS', () => {
       .filter((line) => line && !line.startsWith('//'))
 
     expect([...OFFER_UNITS].sort()).toEqual(inSchema.sort())
+  })
+})
+
+// --- A cost that did not arrive in the offer's currency ---------------------
+
+/**
+ * GLEX buys materials from a Saudi supplier in riyals and the freight that
+ * moves them in dollars, on every job. The guard that refused a mismatch was
+ * built for a forwarder's quirk and turned out to stand across the normal
+ * path, so the desk now gives a rate and the money is converted with it.
+ *
+ * The rate is the desk's, never the document's. A forwarder's own rate is
+ * marked "for indication only" - K+N's implies 3.6917 SAR/USD against a
+ * currency pegged at 3.75 - and nothing here reads one.
+ */
+
+const SAR_PER_USD = { from: 'USD', rate: '3.75' }
+
+describe('convertToOffer', () => {
+  it('converts a dollar freight bill into a riyal offer', () => {
+    expect(convertToOffer('25025.00', 'USD', 'SAR', SAR_PER_USD)).toBe('93843.75')
+    expect(convertToOffer('1814.40', 'USD', 'SAR', SAR_PER_USD)).toBe('6804.00')
+  })
+
+  it('converts the other way, where the offer is in dollars', () => {
+    expect(convertToOffer('93843.75', 'SAR', 'USD', { from: 'SAR', rate: '0.266667' })).toBe(
+      '25025.03'
+    )
+  })
+
+  it('leaves a figure already in the offer currency alone', () => {
+    expect(convertToOffer('1200', 'SAR', 'SAR', null)).toBe('1200.00')
+    expect(convertToOffer('26.63', 'SAR', 'SAR', SAR_PER_USD)).toBe('26.63')
+  })
+
+  /**
+   * Null is a refusal, not a zero. The caller shows the original figure and
+   * asks a person, which is what happened before any of this existed.
+   */
+  it('refuses rather than guessing when there is no rate', () => {
+    expect(convertToOffer('25025.00', 'USD', 'SAR', null)).toBeNull()
+  })
+
+  it('refuses a rate for a different currency', () => {
+    expect(convertToOffer('1000', 'EUR', 'SAR', SAR_PER_USD)).toBeNull()
+  })
+
+  it('refuses a rate that is not a positive number', () => {
+    expect(convertToOffer('1000', 'USD', 'SAR', { from: 'USD', rate: '0' })).toBeNull()
+    expect(convertToOffer('1000', 'USD', 'SAR', { from: 'USD', rate: '-3.75' })).toBeNull()
+    expect(convertToOffer('1000', 'USD', 'SAR', { from: 'USD', rate: 'about 3.75' })).toBeNull()
+  })
+
+  it('rounds half away from zero, like every other sum here', () => {
+    // 0.005 x 1 lands exactly on the half.
+    expect(convertToOffer('0.005', 'USD', 'SAR', { from: 'USD', rate: '1' })).toBe('0.01')
+  })
+})
+
+describe('convertUnitPrice', () => {
+  /**
+   * Four decimals, not two. A unit price is multiplied by a quantity, so
+   * rounding it on the way in moves the line total by that quantity: 2,205
+   * metres against half a halala is eleven riyals of error.
+   */
+  it('keeps the four decimal places a unit price carries', () => {
+    expect(convertUnitPrice('7.1013', 'USD', 'SAR', SAR_PER_USD)).toBe('26.6299')
+  })
+
+  it('does not round a converted price to the halala', () => {
+    const converted = convertUnitPrice('22.8047', 'USD', 'SAR', SAR_PER_USD)
+    expect(converted).toBe('85.5176')
+    // Two decimals would have been 85.52, which across 2,205 metres is a
+    // difference of five riyals on one line.
+    expect(converted).not.toBe('85.52')
+  })
+
+  it('leaves a price already in the offer currency exactly as printed', () => {
+    expect(convertUnitPrice('22.8047', 'SAR', 'SAR', null)).toBe('22.8047')
+  })
+
+  it('refuses on the same terms as a charge', () => {
+    expect(convertUnitPrice('10', 'USD', 'SAR', null)).toBeNull()
+    expect(convertUnitPrice('10', 'EUR', 'SAR', SAR_PER_USD)).toBeNull()
+  })
+})
+
+describe('a charge in another currency, with and without a rate', () => {
+  const charge = {
+    group: 'MAIN_TRANSPORT' as const,
+    name: "Air freight to N'Djamena",
+    rateBasis: null,
+    amount: parseAmount('25025.00'),
+    currency: 'USD',
+  }
+
+  it('is still refused when the desk has given no rate', () => {
+    const verdict = serviceLineVerdict(charge, 'USD', 'SAR', null)
+    expect(verdict.accept).toBe(false)
+    if (!verdict.accept) expect(verdict.reason).toBe('currency_mismatch')
+  })
+
+  it('is accepted once a rate covers it', () => {
+    expect(serviceLineVerdict(charge, 'USD', 'SAR', SAR_PER_USD).accept).toBe(true)
+  })
+
+  /** One rate per offer, so a third currency has nothing to convert it with. */
+  it('is refused again when the rate is for some other currency', () => {
+    const verdict = serviceLineVerdict(charge, 'USD', 'SAR', { from: 'EUR', rate: '4.1' })
+    expect(verdict.accept).toBe(false)
+    if (!verdict.accept) expect(verdict.reason).toBe('currency_mismatch')
+  })
+
+  it('needs no rate when the charge already matches the offer', () => {
+    expect(serviceLineVerdict({ ...charge, currency: 'SAR' }, 'SAR', 'SAR', null).accept).toBe(true)
   })
 })
