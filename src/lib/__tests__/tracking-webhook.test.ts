@@ -15,13 +15,18 @@ type Data = { data: Record<string, unknown> }
 type CreateMany = { data: unknown[]; skipDuplicates?: boolean }
 
 const shipment = {
-  findFirst: vi.fn<(args: Where) => Promise<{ id: string; status: string } | null>>(),
+  findFirst:
+    vi.fn<
+      (args: Where) => Promise<{ id: string; status: string; progressPercent: number } | null>
+    >(),
   update: vi.fn<(args: Data) => Promise<unknown>>(async () => ({})),
 }
 
 const shipmentEvent = {
   createMany: vi.fn<(args: CreateMany) => Promise<{ count: number }>>(async () => ({ count: 1 })),
-  findFirst: vi.fn<() => Promise<{ status: string; isException: boolean } | null>>(async () => null),
+  findFirst: vi.fn<() => Promise<{ status: string; isException: boolean } | null>>(
+    async () => null
+  ),
 }
 
 vi.mock('@/lib/db', () => ({ db: { shipment, shipmentEvent } }))
@@ -40,7 +45,12 @@ const PAYLOAD = { reference: 'GLEX-SHP-2026-000001', events: [EVENT] }
 describe('ingestTrackingEvents', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    shipment.findFirst.mockResolvedValue({ id: 'shipment-1', status: 'DEPARTED' })
+    // 57% — DEPARTED is step 8 of the 15-step sequence.
+    shipment.findFirst.mockResolvedValue({
+      id: 'shipment-1',
+      status: 'DEPARTED',
+      progressPercent: 57,
+    })
     shipmentEvent.createMany.mockResolvedValue({ count: 1 })
     shipmentEvent.findFirst.mockResolvedValue({ status: 'IN_TRANSIT', isException: false })
   })
@@ -124,6 +134,95 @@ describe('ingestTrackingEvents', () => {
     await expect(ingestTrackingEvents({ reference: 'X', events: [] })).rejects.toThrow(
       'invalid_payload'
     )
+  })
+
+  /**
+   * The identifier a carrier is most likely to key its own events by, and
+   * the one this endpoint used to ignore. A client could already look a
+   * shipment up by it, so the gap was ours alone: the signature passed,
+   * nothing matched, and the delivery was accepted and dropped with a 202.
+   * Nobody would have seen events failing to arrive.
+   */
+  it('matches on the carrier’s own tracking number', async () => {
+    await ingestTrackingEvents({ carrierTrackingNumber: 'CMAU7781234', events: [EVENT] })
+
+    const { where } = shipment.findFirst.mock.calls[0][0]
+    expect(where.OR).toEqual([{ carrierTrackingNumber: 'CMAU7781234' }])
+  })
+
+  it('still accepts it as one identifier among several', async () => {
+    await ingestTrackingEvents({
+      billOfLading: 'CMAJED2609841',
+      carrierTrackingNumber: 'CMAU7781234',
+      events: [EVENT],
+    })
+
+    const { where } = shipment.findFirst.mock.calls[0][0]
+    expect(where.OR).toEqual([
+      { billOfLading: 'CMAJED2609841' },
+      { carrierTrackingNumber: 'CMAU7781234' },
+    ])
+  })
+})
+
+describe('a status that is not a step on the journey', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // 79% — AT_DESTINATION_PORT is step 11 of 15.
+    shipment.findFirst.mockResolvedValue({
+      id: 'shipment-1',
+      status: 'AT_DESTINATION_PORT',
+      progressPercent: 79,
+    })
+    shipmentEvent.createMany.mockResolvedValue({ count: 1 })
+  })
+
+  const send = (status: string) =>
+    ingestTrackingEvents({
+      reference: 'GLEX-SHP-2026-000001',
+      events: [{ ...EVENT, status, occurredAt: '2026-03-02T10:00:00.000Z' }],
+    })
+
+  /**
+   * DELAYED, EXCEPTION and CANCELLED are real statuses with no position in
+   * PROGRESS_SEQUENCE, so `progressFor` scores them 0. Writing that emptied
+   * the client's progress bar: a container sitting at the destination port
+   * hits a customs delay and the screen reads "nothing has happened yet" at
+   * the moment they are most worried.
+   */
+  it('does not empty the progress bar when a shipment is delayed', async () => {
+    shipmentEvent.findFirst.mockResolvedValue({ status: 'DELAYED', isException: true })
+    await send('DELAYED')
+
+    const { data } = shipment.update.mock.calls[0][0]
+    expect(data.status).toBe('DELAYED')
+    expect(data.progressPercent).toBe(79)
+  })
+
+  it('keeps the position through an exception and a cancellation too', async () => {
+    for (const status of ['EXCEPTION', 'CANCELLED']) {
+      vi.clearAllMocks()
+      shipment.findFirst.mockResolvedValue({
+        id: 'shipment-1',
+        status: 'AT_DESTINATION_PORT',
+        progressPercent: 79,
+      })
+      shipmentEvent.createMany.mockResolvedValue({ count: 1 })
+      shipmentEvent.findFirst.mockResolvedValue({ status, isException: true })
+
+      await send(status)
+      const { data } = shipment.update.mock.calls[0][0]
+      expect(data.progressPercent).toBe(79)
+    }
+  })
+
+  /** The journey resuming still moves the bar, which is the point of keeping it. */
+  it('moves again once a real milestone follows', async () => {
+    shipmentEvent.findFirst.mockResolvedValue({ status: 'OUT_FOR_DELIVERY', isException: false })
+    await send('OUT_FOR_DELIVERY')
+
+    const { data } = shipment.update.mock.calls[0][0]
+    expect(data.progressPercent).toBe(93)
   })
 })
 

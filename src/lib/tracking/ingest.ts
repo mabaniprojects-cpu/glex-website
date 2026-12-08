@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { ShipmentStatus } from '@prisma/client'
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { progressFor } from '@/lib/tracking/types'
+import { PROGRESS_SEQUENCE, progressFor } from '@/lib/tracking/types'
 
 /**
  * Carrier webhook ingestion.
@@ -49,6 +49,16 @@ export const webhookPayloadSchema = z.object({
   reference: z.string().trim().max(100).optional(),
   containerNumber: z.string().trim().max(100).optional(),
   billOfLading: z.string().trim().max(100).optional(),
+  /**
+   * The carrier's own tracking number.
+   *
+   * The one a carrier is most likely to key its events by, and the one this
+   * endpoint used to ignore. A client could already look a shipment up by it,
+   * so the asymmetry was ours alone: the carrier posted, the signature passed,
+   * nothing matched, and the delivery was accepted and dropped with a 202.
+   * Nobody would have seen events failing to arrive.
+   */
+  carrierTrackingNumber: z.string().trim().max(100).optional(),
   events: z.array(eventSchema).min(1).max(100),
 })
 
@@ -76,10 +86,12 @@ export async function ingestTrackingEvents(rawPayload: unknown): Promise<IngestR
   const parsed = webhookPayloadSchema.safeParse(rawPayload)
   if (!parsed.success) throw new Error('invalid_payload')
 
-  const { reference, containerNumber, billOfLading, events } = parsed.data
+  const { reference, containerNumber, billOfLading, carrierTrackingNumber, events } = parsed.data
 
   // At least one identifier, or there is nothing to match on.
-  if (!reference && !containerNumber && !billOfLading) throw new Error('invalid_payload')
+  if (!reference && !containerNumber && !billOfLading && !carrierTrackingNumber) {
+    throw new Error('invalid_payload')
+  }
 
   const shipment = await db.shipment.findFirst({
     where: {
@@ -88,9 +100,10 @@ export async function ingestTrackingEvents(rawPayload: unknown): Promise<IngestR
         ...(reference ? [{ reference }] : []),
         ...(containerNumber ? [{ containerNumber }] : []),
         ...(billOfLading ? [{ billOfLading }] : []),
+        ...(carrierTrackingNumber ? [{ carrierTrackingNumber }] : []),
       ],
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, progressPercent: true },
   })
 
   // Accepted and dropped: a carrier must not be able to conjure a shipment.
@@ -135,11 +148,28 @@ export async function ingestTrackingEvents(rawPayload: unknown): Promise<IngestR
     })
 
     if (newest) {
+      /**
+       * A delay is not a return to the beginning.
+       *
+       * DELAYED, EXCEPTION and CANCELLED are real statuses but they are not
+       * steps on the journey, so they have no position in PROGRESS_SEQUENCE
+       * and `progressFor` scores them 0. Writing that stored the shipment at
+       * zero per cent: a container sitting at the destination port at 79%
+       * hits a customs delay and the client's bar empties, which reads as
+       * "nothing has happened yet" at the moment they are most worried.
+       *
+       * The journey has not moved backwards, so neither does the bar. Where
+       * the newest status is off-sequence the last real position is kept and
+       * the status alone carries the news.
+       */
+      const position = progressFor(newest.status)
+      const offSequence = !PROGRESS_SEQUENCE.includes(newest.status)
+
       await db.shipment.update({
         where: { id: shipment.id },
         data: {
           status: newest.status,
-          progressPercent: progressFor(newest.status),
+          progressPercent: offSequence ? shipment.progressPercent : position,
           lastSyncedAt: new Date(),
         },
       })
